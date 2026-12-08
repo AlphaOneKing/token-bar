@@ -1,0 +1,354 @@
+import Foundation
+import Observation
+import ServiceManagement
+import SwiftUI
+import TokenBarCore
+
+enum Selection: Hashable {
+    case all
+    case agent(AgentID)
+
+    init(storageKey: String?) {
+        if storageKey == "all" {
+            self = .all
+        } else if let key = storageKey, let agent = AgentID(rawValue: key) {
+            self = .agent(agent)
+        } else {
+            self = .agent(.codex)
+        }
+    }
+
+    var storageKey: String {
+        switch self {
+        case .all: return "all"
+        case .agent(let agent): return agent.rawValue
+        }
+    }
+}
+
+enum MenuBarDisplay: String, CaseIterable, Identifiable {
+    case remaining
+    case todayTokens
+    case iconOnly
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .remaining: return "剩余额度"
+        case .todayTokens: return "今日 token"
+        case .iconOnly: return "只显示图标"
+        }
+    }
+}
+
+enum QuotaState {
+    case idle
+    case loading
+    case loaded(QuotaInfo)
+    case failed(String)
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    // MARK: Settings (saved in UserDefaults)
+
+    var selection: Selection = Selection(storageKey: UserDefaults.standard.string(forKey: Keys.selection)) {
+        didSet { UserDefaults.standard.set(selection.storageKey, forKey: Keys.selection) }
+    }
+
+    var enabledAgents: [AgentID] = AppModel.loadEnabledAgents() {
+        didSet {
+            UserDefaults.standard.set(enabledAgents.map(\.rawValue), forKey: Keys.enabledAgents)
+            fixSelection()
+            refreshNow()
+        }
+    }
+
+    var menuBarDisplay: MenuBarDisplay = MenuBarDisplay(rawValue: UserDefaults.standard.string(forKey: Keys.menuBarDisplay) ?? "") ?? .remaining {
+        didSet { UserDefaults.standard.set(menuBarDisplay.rawValue, forKey: Keys.menuBarDisplay) }
+    }
+
+    var includeCacheReads: Bool = (UserDefaults.standard.object(forKey: Keys.includeCacheReads) as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(includeCacheReads, forKey: Keys.includeCacheReads) }
+    }
+
+    var quotaIntervalMinutes: Int = AppModel.loadQuotaInterval() {
+        didSet {
+            UserDefaults.standard.set(quotaIntervalMinutes, forKey: Keys.quotaInterval)
+            startTimers()
+        }
+    }
+
+    var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled) {
+        didSet { applyLaunchAtLogin(oldValue: oldValue) }
+    }
+
+    // MARK: UI state
+
+    var heatmapMode: HeatmapMode = .daily
+    var showingSettings = false
+    var loginItemError: String?
+
+    // MARK: Data
+
+    private(set) var snapshot: UsageSnapshot = .empty
+    private(set) var quotas: [AgentID: QuotaState] = [:]
+    private(set) var isScanning = false
+
+    private let scanner = UsageScanner()
+    @ObservationIgnored private var usageTimer: Timer?
+    @ObservationIgnored private var quotaTimer: Timer?
+    @ObservationIgnored private var claudeCredentials: ClaudeCredentials?
+    @ObservationIgnored private var quotaInFlight: Set<AgentID> = []
+    @ObservationIgnored private var lastQuotaRefresh: Date?
+    @ObservationIgnored private var revertingLoginItem = false
+
+    private enum Keys {
+        static let selection = "selection"
+        static let enabledAgents = "enabledAgents"
+        static let menuBarDisplay = "menuBarDisplay"
+        static let includeCacheReads = "includeCacheReads"
+        static let quotaInterval = "quotaIntervalMinutes"
+    }
+
+    init() {
+        fixSelection()
+        startTimers()
+        refreshNow()
+    }
+
+    private static func loadEnabledAgents() -> [AgentID] {
+        guard let raw = UserDefaults.standard.array(forKey: Keys.enabledAgents) as? [String] else {
+            return AgentID.allCases
+        }
+        let agents = raw.compactMap(AgentID.init(rawValue:))
+        return agents.isEmpty ? AgentID.allCases : agents
+    }
+
+    private static func loadQuotaInterval() -> Int {
+        let value = UserDefaults.standard.integer(forKey: Keys.quotaInterval)
+        return [2, 5, 15].contains(value) ? value : 5
+    }
+
+    // MARK: Derived values
+
+    var visibleAgents: [AgentID] {
+        AgentID.allCases.filter { enabledAgents.contains($0) }
+    }
+
+    var selectedAgents: [AgentID] {
+        switch selection {
+        case .all: return visibleAgents
+        case .agent(let agent): return [agent]
+        }
+    }
+
+    var currentUsage: AgentUsage {
+        snapshot.combined(selectedAgents)
+    }
+
+    func displayTotal(_ counts: TokenCounts) -> Int {
+        counts.total(includeCacheRead: includeCacheReads)
+    }
+
+    var todayTokens: TokenCounts {
+        currentUsage.tokens(on: DayKey(Date(), calendar: .current))
+    }
+
+    var weekTokens: TokenCounts {
+        let calendar = Calendar.current
+        let now = Date()
+        let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+        return currentUsage.tokens(from: DayKey(start, calendar: calendar), through: DayKey(now, calendar: calendar))
+    }
+
+    var allTimeTokens: TokenCounts {
+        currentUsage.allTime
+    }
+
+    var heatmap: HeatmapModel {
+        HeatmapBuilder.build(
+            values: currentUsage.dailyTotals(includeCacheRead: includeCacheReads),
+            mode: heatmapMode,
+            weeks: 24
+        )
+    }
+
+    func remainingPercent(for agent: AgentID) -> Double? {
+        guard case .loaded(let info)? = quotas[agent] else { return nil }
+        return info.windows.map(\.remainingPercent).min()
+    }
+
+    var menuBarSymbol: String {
+        switch selection {
+        case .all: return "chart.bar.xaxis"
+        case .agent(let agent): return agent.symbol
+        }
+    }
+
+    var menuBarText: String {
+        switch menuBarDisplay {
+        case .iconOnly:
+            return ""
+        case .todayTokens:
+            return TokenFormat.short(displayTotal(todayTokens))
+        case .remaining:
+            let remaining = selectedAgents.compactMap { remainingPercent(for: $0) }.min()
+            return remaining.map { "\(Int($0.rounded()))%" } ?? "–"
+        }
+    }
+
+    var statusText: String {
+        if isScanning { return "正在读取日志…" }
+        guard snapshot.scannedAt != .distantPast else { return "" }
+        return "更新于 " + snapshot.scannedAt.formatted(date: .omitted, time: .shortened)
+    }
+
+    // MARK: Actions
+
+    func popoverOpened() {
+        Task { await refreshUsage() }
+        if let last = lastQuotaRefresh, Date().timeIntervalSince(last) < 60 { return }
+        refreshQuotas()
+    }
+
+    func refreshNow() {
+        Task {
+            await refreshUsage()
+            refreshQuotas()
+        }
+    }
+
+    func setAgent(_ agent: AgentID, enabled: Bool) {
+        if enabled {
+            if !enabledAgents.contains(agent) { enabledAgents.append(agent) }
+        } else if enabledAgents.count > 1 {
+            enabledAgents.removeAll { $0 == agent }
+        }
+    }
+
+    private func fixSelection() {
+        if case .agent(let agent) = selection, !enabledAgents.contains(agent) {
+            selection = visibleAgents.first.map { Selection.agent($0) } ?? Selection.all
+        }
+        if case .all = selection, visibleAgents.count < 2, let only = visibleAgents.first {
+            selection = .agent(only)
+        }
+    }
+
+    private func startTimers() {
+        usageTimer?.invalidate()
+        quotaTimer?.invalidate()
+        usageTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refreshUsage() }
+        }
+        quotaTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(quotaIntervalMinutes * 60), repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshQuotas() }
+        }
+    }
+
+    func refreshUsage() async {
+        guard !isScanning else { return }
+        isScanning = true
+        let agents = Set(enabledAgents)
+        let result = await scanner.scan(agents: agents)
+        snapshot = result
+        isScanning = false
+        // Codex: if the live endpoint failed, show the newer log snapshot.
+        if case .failed? = quotas[.codex], let limits = result.codexLogRateLimits {
+            quotas[.codex] = .loaded(limits.quotaInfo())
+        }
+    }
+
+    func refreshQuotas() {
+        lastQuotaRefresh = Date()
+        for agent in enabledAgents {
+            Task { await refreshQuota(agent) }
+        }
+    }
+
+    private func refreshQuota(_ agent: AgentID) async {
+        guard !quotaInFlight.contains(agent) else { return }
+        quotaInFlight.insert(agent)
+        defer { quotaInFlight.remove(agent) }
+
+        if quotas[agent] == nil { quotas[agent] = .loading }
+        if case .idle? = quotas[agent] { quotas[agent] = .loading }
+
+        do {
+            let info: QuotaInfo
+            switch agent {
+            case .claude:
+                let credentials = try await loadClaudeCredentials()
+                info = try await ClaudeQuotaClient.fetch(credentials: credentials)
+            case .codex:
+                guard let credentials = CodexCredentials.load() else {
+                    throw QuotaError.notLoggedIn("没有找到 Codex 的 ChatGPT 登录信息（~/.codex/auth.json）")
+                }
+                info = try await CodexQuotaClient.fetch(credentials: credentials)
+            case .gemini:
+                info = try await GeminiQuotaClient.fetch()
+            }
+            quotas[agent] = .loaded(info)
+        } catch {
+            if agent == .claude, let quotaError = error as? QuotaError, case .expired = quotaError {
+                claudeCredentials = nil
+            }
+            if agent == .codex, let limits = snapshot.codexLogRateLimits {
+                quotas[agent] = .loaded(limits.quotaInfo())
+                return
+            }
+            // Keep showing the last good numbers when a refresh fails.
+            if case .loaded? = quotas[agent] { return }
+            quotas[agent] = .failed(error.localizedDescription)
+        }
+    }
+
+    private func loadClaudeCredentials() async throws -> ClaudeCredentials {
+        if let cached = claudeCredentials, !cached.isExpired { return cached }
+        // The keychain read can show a system prompt, so keep it off the main thread.
+        let loaded = await Task.detached { ClaudeCredentialStore.load() }.value
+        guard let credentials = loaded else {
+            throw QuotaError.notLoggedIn("没有找到 Claude Code 的登录信息，先在终端运行一次 claude 登录")
+        }
+        claudeCredentials = credentials
+        return credentials
+    }
+
+    private func applyLaunchAtLogin(oldValue: Bool) {
+        guard !revertingLoginItem, launchAtLogin != oldValue else { return }
+        do {
+            if launchAtLogin {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            loginItemError = nil
+        } catch {
+            loginItemError = "开机启动设置失败：\(error.localizedDescription)（需要先用 build-app.sh 打包成 .app）"
+            revertingLoginItem = true
+            launchAtLogin = oldValue
+            revertingLoginItem = false
+        }
+    }
+}
+
+extension AgentID {
+    var symbol: String {
+        switch self {
+        case .claude: return "asterisk"
+        case .codex: return "terminal"
+        case .gemini: return "sparkle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .codex: return Color(red: 0.30, green: 0.72, blue: 0.62)
+        case .gemini: return Color(red: 0.45, green: 0.52, blue: 1.00)
+        }
+    }
+}

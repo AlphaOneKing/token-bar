@@ -1,0 +1,93 @@
+# Token bar
+
+一个 macOS 菜单栏应用：看 Claude Code、Codex、Gemini CLI 的订阅额度和每天用了多少 token。
+
+- 菜单栏图标显示当前 agent 的剩余额度（也可以改成今日 token 数）
+- 点开是液态玻璃（Liquid Glass）弹窗：一排胶囊一键切换 agent，下面是额度条、今天 / 本周 / 累计小计，以及每天 / 每周 / 累计总量三种热力图
+- token 数全部来自本机日志，额度来自各家 CLI 的登录状态；数据不发往除各家官方服务器以外的任何地方
+
+## 系统要求
+
+- macOS 26（Tahoe）或更新：液态玻璃 API 只在 macOS 26 上有
+- Xcode 26（从 App Store 安装，装好后打开一次并同意许可）
+- Apple Silicon 或 Intel 均可
+
+## 构建与运行
+
+### 方式一：用 Xcode 运行（改代码、调试时用）
+
+1. 在终端里拿到代码：
+   ```bash
+   git clone https://github.com/AlphaOneKing/token-bar.git
+   cd token-bar
+   ```
+2. 用 Xcode 打开这个 Swift 包：
+   ```bash
+   open Package.swift
+   ```
+   第一次打开时 Xcode 会解析包，等左侧文件树出现即可。
+3. 窗口顶部的 scheme 选 **TokenBar**，运行目标选 **My Mac**。
+4. 按 **⌘R**。菜单栏右上角会出现图标（没有 Dock 图标，这是正常的）。
+5. 停止运行：在 Xcode 里按 **⌘.**，或者点弹窗右下角的电源按钮。
+
+### 方式二：打包成 .app（日常使用）
+
+```bash
+cd token-bar
+./Scripts/build-app.sh
+open build/TokenBar.app
+```
+
+想长期使用就拷到“应用程序”：`cp -R build/TokenBar.app /Applications/`，然后在弹窗的“设置”里打开“开机启动”。
+
+### 第一次运行会遇到的提示
+
+- **钥匙串弹窗**：读取 Claude Code 额度时，macOS 会问“TokenBar 想要使用钥匙串中的 Claude Code-credentials”。输入登录密码，点 **始终允许**。每次重新构建后签名会变，可能会再问一次。
+- **额度显示“登录令牌已过期”**：在终端运行一次对应的 CLI（`claude`、`codex` 或 `gemini`），它会自动续期，Token bar 下次刷新就好了。Token bar 只读取令牌，从不自己续期 Claude 和 Codex 的令牌，避免把这两个 CLI 登出。
+
+## 核对数据
+
+自带一个命令行诊断工具，打印最近 14 天每天的 token 和三家额度：
+
+```bash
+swift run tokenbar-cli            # 最近 14 天 + 额度
+swift run tokenbar-cli 30         # 最近 30 天
+swift run tokenbar-cli --no-quota # 不联网，只看日志
+```
+
+Claude Code 的数字可以和 `npx ccusage@latest daily` 对比。
+
+运行单元测试：
+
+```bash
+swift test
+```
+
+## 数据从哪里来
+
+| Agent | 每日 token | 订阅额度 |
+| --- | --- | --- |
+| Claude Code | `~/.claude/projects/**/*.jsonl`、`~/.config/claude/projects` | `api.anthropic.com/api/oauth/usage`，令牌取自钥匙串 `Claude Code-credentials` |
+| Codex | `~/.codex/sessions/**/rollout-*.jsonl`、`~/.codex/archived_sessions` | `chatgpt.com/backend-api/wham/usage`，令牌取自 `~/.codex/auth.json`；失败时用日志里最近一次的额度快照 |
+| Gemini CLI | `~/.gemini/tmp/*/chats/session-*.json(l)` | `cloudcode-pa.googleapis.com` 的 `retrieveUserQuota`，令牌取自 `~/.gemini/oauth_creds.json` |
+
+额度接口都是各家没有公开文档的内部接口，可能随时变化；变化时只有那一家的额度会显示错误，token 统计不受影响。
+
+统计口径：
+
+- “总计”= 输入 + 输出 + 缓存读取 + 缓存写入，和 ccusage 一致。Claude 和 Codex 的缓存读取往往占大头，可以在设置里关掉“token 数包含缓存读取”。
+- Claude Code 同一条消息会在日志里出现多次（续接会话时也会被复制），按 `message.id + requestId` 去重。
+- Codex 的输入 token 本身包含缓存部分，这里拆开成“输入”和“缓存读”。
+- 日期按本机时区划分。
+
+## 代码结构
+
+```
+Sources/TokenBarCore/   数据层：日志解析、额度接口、热力图计算（不依赖界面，有单元测试）
+Sources/TokenBar/       菜单栏应用（SwiftUI，macOS 26 液态玻璃）
+Sources/tokenbar-cli/   诊断命令行工具
+Tests/                  单元测试
+Scripts/build-app.sh    打包成 .app
+```
+
+加一家新的 agent：在 `AgentID` 里加一个 case，写一个解析器，在 `LogLocations` 里加日志目录，再写一个额度客户端。

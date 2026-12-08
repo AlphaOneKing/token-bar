@@ -1,0 +1,203 @@
+import Foundation
+
+/// The AI coding agents Token bar knows how to read.
+public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable, Hashable {
+    case claude
+    case codex
+    case gemini
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .claude: return "Claude Code"
+        case .codex: return "Codex"
+        case .gemini: return "Gemini CLI"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .gemini: return "Gemini"
+        }
+    }
+}
+
+/// Token counts for one request, one day, or any sum of them.
+///
+/// `input` never includes cached tokens: cache reads and cache writes are kept
+/// apart so the UI can show or hide them. `reasoning` is informational only and
+/// is already part of `output`.
+public struct TokenCounts: Codable, Sendable, Hashable {
+    public var input: Int
+    public var output: Int
+    public var cacheRead: Int
+    public var cacheWrite: Int
+    public var reasoning: Int
+
+    public init(input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0, reasoning: Int = 0) {
+        self.input = input
+        self.output = output
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+        self.reasoning = reasoning
+    }
+
+    public static let zero = TokenCounts()
+
+    /// Everything the provider counted, cache reads included.
+    public var total: Int { input + output + cacheRead + cacheWrite }
+
+    public func total(includeCacheRead: Bool) -> Int {
+        includeCacheRead ? total : input + output + cacheWrite
+    }
+
+    public static func + (lhs: TokenCounts, rhs: TokenCounts) -> TokenCounts {
+        TokenCounts(
+            input: lhs.input + rhs.input,
+            output: lhs.output + rhs.output,
+            cacheRead: lhs.cacheRead + rhs.cacheRead,
+            cacheWrite: lhs.cacheWrite + rhs.cacheWrite,
+            reasoning: lhs.reasoning + rhs.reasoning
+        )
+    }
+
+    public static func += (lhs: inout TokenCounts, rhs: TokenCounts) {
+        lhs = lhs + rhs
+    }
+}
+
+/// A calendar day in the user's local time zone, packed as yyyymmdd.
+public struct DayKey: Hashable, Comparable, Sendable, CustomStringConvertible {
+    public let packed: Int32
+
+    public init(year: Int, month: Int, day: Int) {
+        packed = Int32(year * 10_000 + month * 100 + day)
+    }
+
+    public init(_ date: Date, calendar: Calendar) {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        self.init(year: c.year ?? 1970, month: c.month ?? 1, day: c.day ?? 1)
+    }
+
+    public var year: Int { Int(packed) / 10_000 }
+    public var month: Int { Int(packed) / 100 % 100 }
+    public var day: Int { Int(packed) % 100 }
+
+    public func date(in calendar: Calendar) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day)) ?? Date(timeIntervalSince1970: 0)
+    }
+
+    public var description: String {
+        String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    public static func < (lhs: DayKey, rhs: DayKey) -> Bool {
+        lhs.packed < rhs.packed
+    }
+}
+
+/// One usage event read from a log, already bucketed into a local day.
+public struct UsageRecord: Sendable, Hashable {
+    public var day: DayKey
+    public var model: String
+    public var tokens: TokenCounts
+    /// Records sharing a key are the same request seen twice (for example a
+    /// resumed Claude Code session copies earlier messages). Only the largest
+    /// copy is counted. `nil` means the record is never deduplicated.
+    public var dedupeKey: UInt64?
+
+    public init(day: DayKey, model: String, tokens: TokenCounts, dedupeKey: UInt64? = nil) {
+        self.day = day
+        self.model = model
+        self.tokens = tokens
+        self.dedupeKey = dedupeKey
+    }
+}
+
+public struct DayUsage: Sendable, Hashable {
+    public var tokens: TokenCounts
+    public var byModel: [String: TokenCounts]
+
+    public init(tokens: TokenCounts = .zero, byModel: [String: TokenCounts] = [:]) {
+        self.tokens = tokens
+        self.byModel = byModel
+    }
+
+    public mutating func add(_ counts: TokenCounts, model: String) {
+        tokens += counts
+        byModel[model, default: .zero] += counts
+    }
+}
+
+/// Daily usage for one agent (or several agents merged together).
+public struct AgentUsage: Sendable {
+    public var days: [DayKey: DayUsage]
+
+    public init(days: [DayKey: DayUsage] = [:]) {
+        self.days = days
+    }
+
+    public var isEmpty: Bool { days.isEmpty }
+
+    public var allTime: TokenCounts {
+        days.values.reduce(TokenCounts.zero) { $0 + $1.tokens }
+    }
+
+    public func tokens(on day: DayKey) -> TokenCounts {
+        days[day]?.tokens ?? .zero
+    }
+
+    public func tokens(from start: DayKey, through end: DayKey) -> TokenCounts {
+        var sum = TokenCounts.zero
+        for (day, usage) in days where day >= start && day <= end {
+            sum += usage.tokens
+        }
+        return sum
+    }
+
+    public func dailyTotals(includeCacheRead: Bool) -> [DayKey: Int] {
+        days.mapValues { $0.tokens.total(includeCacheRead: includeCacheRead) }
+    }
+
+    public func merged(with other: AgentUsage) -> AgentUsage {
+        var result = self
+        for (day, usage) in other.days {
+            var d = result.days[day] ?? DayUsage()
+            for (model, counts) in usage.byModel {
+                d.add(counts, model: model)
+            }
+            result.days[day] = d
+        }
+        return result
+    }
+}
+
+/// The result of one scan of all local logs.
+public struct UsageSnapshot: Sendable {
+    public var agents: [AgentID: AgentUsage]
+    /// The newest rate-limit snapshot Codex wrote into its session logs.
+    public var codexLogRateLimits: CodexRateLimitSnapshot?
+    public var scannedAt: Date
+    public var fileCount: Int
+
+    public init(agents: [AgentID: AgentUsage] = [:], codexLogRateLimits: CodexRateLimitSnapshot? = nil, scannedAt: Date = .distantPast, fileCount: Int = 0) {
+        self.agents = agents
+        self.codexLogRateLimits = codexLogRateLimits
+        self.scannedAt = scannedAt
+        self.fileCount = fileCount
+    }
+
+    public static let empty = UsageSnapshot()
+
+    public func usage(for agent: AgentID) -> AgentUsage {
+        agents[agent] ?? AgentUsage()
+    }
+
+    public func combined(_ ids: [AgentID]) -> AgentUsage {
+        if ids.count == 1, let only = ids.first { return usage(for: only) }
+        return ids.reduce(AgentUsage()) { $0.merged(with: usage(for: $1)) }
+    }
+}

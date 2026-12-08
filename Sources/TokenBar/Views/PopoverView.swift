@@ -1,0 +1,235 @@
+import AppKit
+import SwiftUI
+import TokenBarCore
+
+/// The window that opens from the menu bar icon.
+struct PopoverView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if model.showingSettings {
+                SettingsPanel()
+            } else {
+                AgentSwitcher()
+                QuotaSection()
+                StatTiles()
+                HeatmapCard()
+                FooterBar()
+            }
+        }
+        .padding(14)
+        .frame(width: 372)
+        .onAppear { model.popoverOpened() }
+    }
+}
+
+extension View {
+    /// A Liquid Glass card.
+    func glassCard(cornerRadius: CGFloat = 16) -> some View {
+        padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+    }
+}
+
+/// One-click switching between agents: a row of glass capsules.
+struct AgentSwitcher: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 8) {
+                ForEach(model.visibleAgents) { agent in
+                    pill(title: agent.shortName, symbol: agent.symbol, tint: agent.tint, target: .agent(agent))
+                }
+                if model.visibleAgents.count > 1 {
+                    pill(title: "全部", symbol: "square.grid.2x2", tint: .blue, target: .all)
+                }
+            }
+        }
+    }
+
+    private func pill(title: String, symbol: String, tint: Color, target: Selection) -> some View {
+        let isOn = model.selection == target
+        return Button {
+            withAnimation(.smooth(duration: 0.25)) { model.selection = target }
+        } label: {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 12, weight: isOn ? .semibold : .regular))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(isOn ? Glass.regular.tint(tint.opacity(0.5)) : Glass.regular, in: .capsule)
+        .help("切换到 \(title)")
+    }
+}
+
+/// Subscription windows for the selected agent, or a compact list for "全部".
+struct QuotaSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("订阅额度").font(.headline)
+                Spacer()
+                if case .agent(let agent) = model.selection, case .loaded(let info)? = model.quotas[agent], let plan = info.plan {
+                    Text(plan)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            switch model.selection {
+            case .all:
+                ForEach(model.visibleAgents) { agent in
+                    AgentQuotaRows(agent: agent, compact: true)
+                }
+            case .agent(let agent):
+                AgentQuotaRows(agent: agent, compact: false)
+            }
+        }
+        .glassCard()
+    }
+}
+
+struct AgentQuotaRows: View {
+    @Environment(AppModel.self) private var model
+    let agent: AgentID
+    let compact: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if compact {
+                Label(agent.shortName, systemImage: agent.symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(agent.tint)
+            }
+            switch model.quotas[agent] ?? .idle {
+            case .idle, .loading:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在获取额度…").font(.caption).foregroundStyle(.secondary)
+                }
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .loaded(let info):
+                if info.windows.isEmpty {
+                    Text("接口没有返回额度数据").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(compact ? Array(info.windows.prefix(2)) : info.windows) { window in
+                        QuotaBar(window: window)
+                    }
+                }
+                if let note = info.sourceNote {
+                    Text(note).font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+}
+
+struct QuotaBar: View {
+    let window: QuotaWindow
+
+    private var barColor: Color {
+        if window.usedPercent >= 95 { return .red }
+        if window.usedPercent >= 80 { return .orange }
+        return Color(red: 0.25, green: 0.55, blue: 1.0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(window.label).font(.caption.weight(.medium))
+                Spacer()
+                Text("已用 \(Int(window.usedPercent.rounded()))%")
+                    .font(.caption.monospacedDigit())
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.1))
+                    Capsule()
+                        .fill(barColor)
+                        .frame(width: max(4, proxy.size.width * min(1, window.usedPercent / 100)))
+                }
+            }
+            .frame(height: 6)
+            let reset = TokenFormat.resetText(window.resetsAt)
+            if !reset.isEmpty {
+                Text(reset).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Today / this week / all time.
+struct StatTiles: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 8) {
+            tile("今天", model.todayTokens)
+            tile("本周", model.weekTokens)
+            tile("累计", model.allTimeTokens)
+        }
+    }
+
+    private func tile(_ title: String, _ counts: TokenCounts) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(TokenFormat.short(model.displayTotal(counts)))
+                .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
+                .contentTransition(.numericText())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .help(TokenFormat.breakdown(counts))
+    }
+}
+
+struct FooterBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.refreshNow()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.glass)
+            .help("刷新")
+
+            Button {
+                withAnimation(.smooth(duration: 0.2)) { model.showingSettings = true }
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.glass)
+            .help("设置")
+
+            Spacer()
+
+            Text(model.statusText)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button {
+                NSApplication.shared.terminate(nil)
+            } label: {
+                Image(systemName: "power")
+            }
+            .buttonStyle(.glass)
+            .help("退出 Token bar")
+        }
+    }
+}

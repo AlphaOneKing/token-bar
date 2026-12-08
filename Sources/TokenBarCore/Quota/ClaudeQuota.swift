@@ -1,0 +1,128 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Security)
+import Security
+#endif
+
+public struct ClaudeCredentials: Sendable {
+    public var accessToken: String
+    public var expiresAt: Date?
+    public var subscriptionType: String?
+
+    public var isExpired: Bool {
+        guard let expiresAt else { return false }
+        return expiresAt.timeIntervalSinceNow < 30
+    }
+
+    /// Parses the JSON Claude Code stores: `{"claudeAiOauth": {"accessToken": ..., "expiresAt": <ms>, "subscriptionType": ...}}`.
+    public static func parse(_ data: Data) -> ClaudeCredentials? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any] else { return nil }
+        let oauth = (root["claudeAiOauth"] as? [String: Any]) ?? root
+        guard let token = oauth["accessToken"] as? String, !token.isEmpty else { return nil }
+        return ClaudeCredentials(
+            accessToken: token,
+            expiresAt: Timestamp.parse(oauth["expiresAt"]),
+            subscriptionType: oauth["subscriptionType"] as? String
+        )
+    }
+}
+
+/// Finds the Claude Code login. Token bar only reads it; it never refreshes
+/// the token, because refreshing would rotate the refresh token and could sign
+/// Claude Code out.
+public enum ClaudeCredentialStore {
+    public static let keychainService = "Claude Code-credentials"
+
+    public static func load(home: URL = HomeDirectory.url) -> ClaudeCredentials? {
+        #if canImport(Security)
+        if let data = Keychain.genericPassword(service: keychainService),
+           let credentials = ClaudeCredentials.parse(data) {
+            return credentials
+        }
+        #endif
+        let file = home.appendingPathComponent(".claude/.credentials.json")
+        if let data = try? Data(contentsOf: file) {
+            return ClaudeCredentials.parse(data)
+        }
+        return nil
+    }
+}
+
+#if canImport(Security)
+public enum Keychain {
+    /// Reads a generic password item. macOS asks the user the first time
+    /// another app's item is read; choosing "Always Allow" stops the prompt.
+    public static func genericPassword(service: String) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnData as String: true,
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess else { return nil }
+        return result as? Data
+    }
+}
+#endif
+
+/// Reads Claude subscription limits from the endpoint Claude Code's `/usage`
+/// screen uses. It is not a public API and can change without notice.
+public enum ClaudeQuotaClient {
+    static let url = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+
+    public static func fetch(credentials: ClaudeCredentials, session: URLSession = .shared) async throws -> QuotaInfo {
+        if credentials.isExpired {
+            throw QuotaError.expired("Claude Code 的登录令牌已过期，打开一次 Claude Code 就会自动续期")
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(HTTP.userAgent, forHTTPHeaderField: "User-Agent")
+
+        let (data, code) = try await HTTP.send(request, session: session)
+        if code == 401 || code == 403 {
+            throw QuotaError.expired("Claude Code 的登录令牌已失效，打开一次 Claude Code 就会自动续期")
+        }
+        guard code == 200 else { throw QuotaError.http(code) }
+        guard let json = HTTP.json(data) else { throw QuotaError.badResponse }
+        return parse(json: json, plan: credentials.subscriptionType)
+    }
+
+    /// `utilization` is read as a percentage (0–100); every open-source client
+    /// we checked displays it that way.
+    public static func parse(json: [String: Any], plan: String?, now: Date = Date()) -> QuotaInfo {
+        let specs: [(key: String, label: String)] = [
+            ("five_hour", "5 小时"),
+            ("seven_day", "每周"),
+            ("seven_day_opus", "每周 · Opus"),
+            ("seven_day_sonnet", "每周 · Sonnet"),
+        ]
+        var windows: [QuotaWindow] = []
+        for spec in specs {
+            guard let w = json[spec.key] as? [String: Any], let utilization = Num.double(w["utilization"]) else { continue }
+            windows.append(QuotaWindow(id: spec.key, label: spec.label, usedPercent: utilization, resetsAt: Timestamp.parse(w["resets_at"])))
+        }
+        if !windows.contains(where: { $0.id == "seven_day" }),
+           let w = json["seven_day_oauth_apps"] as? [String: Any],
+           let utilization = Num.double(w["utilization"]) {
+            windows.append(QuotaWindow(id: "seven_day", label: "每周", usedPercent: utilization, resetsAt: Timestamp.parse(w["resets_at"])))
+        }
+        return QuotaInfo(agent: .claude, plan: plan.map(prettyPlan), windows: windows, fetchedAt: now)
+    }
+
+    static func prettyPlan(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "max": return "Max"
+        case "pro": return "Pro"
+        case "team": return "Team"
+        case "enterprise": return "Enterprise"
+        default: return raw.capitalized
+        }
+    }
+}
