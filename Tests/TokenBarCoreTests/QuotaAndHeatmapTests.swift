@@ -1,62 +1,63 @@
-import XCTest
+import Foundation
+import Testing
 @testable import TokenBarCore
 
-final class QuotaAndHeatmapTests: XCTestCase {
+struct QuotaAndHeatmapTests {
     func json(_ s: String) -> [String: Any] {
         (try! JSONSerialization.jsonObject(with: Data(s.utf8))) as! [String: Any]
     }
 
-    func testClaudeQuotaParsing() {
+    @Test func claudeQuotaParsing() {
         let body = json(#"{"five_hour":{"utilization":37.0,"resets_at":"2026-12-08T15:00:00Z"},"seven_day":{"utilization":12,"resets_at":"2026-12-12T00:00:00Z"},"seven_day_opus":null,"extra_usage":{"is_enabled":false}}"#)
         let info = ClaudeQuotaClient.parse(json: body, plan: "max")
-        XCTAssertEqual(info.windows.map(\.label), ["5 小时", "每周"])
-        XCTAssertEqual(info.windows.first?.usedPercent, 37)
-        XCTAssertEqual(info.plan, "Max")
-        XCTAssertNotNil(info.windows.first?.resetsAt)
+        #expect(info.windows.map(\.label) == ["5 小时", "每周"])
+        #expect(info.windows.first?.usedPercent == 37)
+        #expect(info.plan == "Max")
+        #expect(info.windows.first?.resetsAt != nil)
     }
 
-    func testClaudeCredentialsParsing() {
+    @Test func claudeCredentialsParsing() {
         let data = Data(#"{"claudeAiOauth":{"accessToken":"sk-ant-oat01-x","refreshToken":"r","expiresAt":1796000000000,"subscriptionType":"pro"}}"#.utf8)
         let credentials = ClaudeCredentials.parse(data)
-        XCTAssertEqual(credentials?.accessToken, "sk-ant-oat01-x")
-        XCTAssertEqual(credentials?.expiresAt?.timeIntervalSince1970, 1_796_000_000)
-        XCTAssertEqual(credentials?.subscriptionType, "pro")
+        #expect(credentials?.accessToken == "sk-ant-oat01-x")
+        #expect(credentials?.expiresAt?.timeIntervalSince1970 == 1_796_000_000)
+        #expect(credentials?.subscriptionType == "pro")
     }
 
-    func testCodexQuotaParsing() {
+    @Test func codexQuotaParsing() {
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         let body = json(#"{"plan_type":"plus","rate_limit":{"allowed":true,"primary_window":{"used_percent":5,"limit_window_seconds":18000,"reset_at":1790003600},"secondary_window":{"used_percent":30,"limit_window_seconds":604800,"reset_after_seconds":7200}}}"#)
         let info = CodexQuotaClient.parse(json: body, now: now)
-        XCTAssertEqual(info.windows.map(\.label), ["5 小时", "每周"])
-        XCTAssertEqual(info.windows.map(\.usedPercent), [5, 30])
-        XCTAssertEqual(info.windows[1].resetsAt, now.addingTimeInterval(7200))
-        XCTAssertEqual(info.plan, "Plus")
+        #expect(info.windows.map(\.label) == ["5 小时", "每周"])
+        #expect(info.windows.map(\.usedPercent) == [5, 30])
+        #expect(info.windows[1].resetsAt == now.addingTimeInterval(7200))
+        #expect(info.plan == "Plus")
     }
 
-    func testGeminiQuotaParsing() {
+    @Test func geminiQuotaParsing() {
         let body = json(#"{"buckets":[{"remainingFraction":0.9,"resetTime":"2026-12-09T00:00:00Z","modelId":"gemini-2.5-flash","tokenType":"REQUESTS"},{"remainingFraction":0.4,"resetTime":"2026-12-09T00:00:00Z","modelId":"gemini-2.5-pro","tokenType":"REQUESTS"},{"remainingFraction":0.6,"modelId":"gemini-2.5-pro","tokenType":"TOKENS"}]}"#)
         let info = GeminiQuotaClient.parse(json: body, plan: nil)
-        XCTAssertEqual(info.windows.map(\.label), ["2.5 Pro", "2.5 Flash"])
-        XCTAssertEqual(info.windows[0].usedPercent, 60, accuracy: 0.001)
-        XCTAssertEqual(info.windows[1].usedPercent, 10, accuracy: 0.001)
+        #expect(info.windows.map(\.label) == ["2.5 Pro", "2.5 Flash"])
+        #expect(abs((info.windows[0].usedPercent) - (60)) < 0.001)
+        #expect(abs((info.windows[1].usedPercent) - (10)) < 0.001)
     }
 
-    func testWindowLabels() {
-        XCTAssertEqual(QuotaWindow.label(minutes: 300), "5 小时")
-        XCTAssertEqual(QuotaWindow.label(minutes: 10_080), "每周")
-        XCTAssertEqual(QuotaWindow.label(minutes: 120), "2 小时")
-        XCTAssertEqual(QuotaWindow.label(minutes: nil), "额度")
+    @Test func windowLabels() {
+        #expect(QuotaWindow.label(minutes: 300) == "5 小时")
+        #expect(QuotaWindow.label(minutes: 10_080) == "每周")
+        #expect(QuotaWindow.label(minutes: 120) == "2 小时")
+        #expect(QuotaWindow.label(minutes: nil) == "额度")
     }
 
-    func testTokenFormat() {
-        XCTAssertEqual(TokenFormat.short(950), "950")
-        XCTAssertEqual(TokenFormat.short(12_300), "12.3K")
-        XCTAssertEqual(TokenFormat.short(1_200_000), "1.2M")
-        XCTAssertEqual(TokenFormat.short(4_560_000), "4.56M")
-        XCTAssertEqual(TokenFormat.short(2_000_000_000), "2B")
+    @Test func tokenFormat() {
+        #expect(TokenFormat.short(950) == "950")
+        #expect(TokenFormat.short(12_300) == "12.3K")
+        #expect(TokenFormat.short(1_200_000) == "1.2M")
+        #expect(TokenFormat.short(4_560_000) == "4.56M")
+        #expect(TokenFormat.short(2_000_000_000) == "2B")
     }
 
-    func testDailyHeatmapLayout() {
+    @Test func dailyHeatmapLayout() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         calendar.firstWeekday = 2 // Monday
@@ -68,22 +69,22 @@ final class QuotaAndHeatmapTests: XCTestCase {
             DayKey(year: 2026, month: 11, day: 30): 50,
         ]
         let model = HeatmapBuilder.build(values: values, mode: .daily, weeks: 4, today: today, calendar: calendar)
-        XCTAssertEqual(model.columns.count, 4)
-        XCTAssertTrue(model.columns.allSatisfy { $0.cells.count == 7 })
+        #expect(model.columns.count == 4)
+        #expect(model.columns.allSatisfy { $0.cells.count == 7 })
 
         let last = model.columns[3].cells
         // Monday 12-07 is row 0, so Wednesday is row 2 and Thursday onwards is in the future.
-        XCTAssertFalse(last[2].isPlaceholder)
-        XCTAssertTrue(last[3].isPlaceholder)
-        XCTAssertEqual(last[2].value, 100)
-        XCTAssertEqual(last[1].value, 400)
-        XCTAssertEqual(last[1].level, 4)
-        XCTAssertEqual(last[0].level, 0)
-        XCTAssertEqual(model.columns[2].cells[0].value, 50) // Monday 11-30
-        XCTAssertEqual(model.columns[3].monthLabel, "12月")
+        #expect(!(last[2].isPlaceholder))
+        #expect(last[3].isPlaceholder)
+        #expect(last[2].value == 100)
+        #expect(last[1].value == 400)
+        #expect(last[1].level == 4)
+        #expect(last[0].level == 0)
+        #expect(model.columns[2].cells[0].value == 50) // Monday 11-30
+        #expect(model.columns[3].monthLabel == "12月")
     }
 
-    func testCumulativeHeatmapGrows() {
+    @Test func cumulativeHeatmapGrows() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         calendar.firstWeekday = 2
@@ -94,6 +95,6 @@ final class QuotaAndHeatmapTests: XCTestCase {
         ]
         let model = HeatmapBuilder.build(values: values, mode: .cumulative, weeks: 3, today: today, calendar: calendar)
         let heights = model.columns.map { $0.cells.filter { $0.level > 0 }.count }
-        XCTAssertEqual(heights, [4, 4, 7])
+        #expect(heights == [4, 4, 7])
     }
 }
