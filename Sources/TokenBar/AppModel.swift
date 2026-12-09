@@ -94,6 +94,10 @@ final class AppModel {
     // MARK: Data
 
     private(set) var snapshot: UsageSnapshot = .empty
+    /// The scan before Codex's account history is applied.
+    @ObservationIgnored private var localSnapshot: UsageSnapshot = .empty
+    @ObservationIgnored private var codexHistory: CodexUsageHistory? = CodexHistoryStore.standard.load()
+    @ObservationIgnored private var codexHistoryInFlight = false
     private(set) var quotas: [AgentID: QuotaState] = [:]
     private(set) var isScanning = false
 
@@ -280,7 +284,8 @@ final class AppModel {
         isScanning = true
         let agents = Set(enabledAgents)
         let result = await scanner.scan(agents: agents)
-        snapshot = result
+        localSnapshot = result
+        snapshot = result.applying(codexHistory)
         isScanning = false
         // Codex: if the live endpoint failed, show the newer log snapshot.
         if case .failed? = quotas[.codex], let limits = result.codexLogRateLimits {
@@ -314,6 +319,7 @@ final class AppModel {
                     throw QuotaError.notLoggedIn("没有找到 Codex 的 ChatGPT 登录信息（~/.codex/auth.json）")
                 }
                 info = try await CodexQuotaClient.fetch(credentials: credentials)
+                Task { await refreshCodexHistory(credentials) }
             case .antigravity:
                 info = try await AntigravityQuotaClient.fetch()
             }
@@ -330,6 +336,18 @@ final class AppModel {
             if case .loaded? = quotas[agent] { return }
             quotas[agent] = .failed(error.localizedDescription)
         }
+    }
+
+    /// Codex's account-level daily totals, at most every 30 minutes, on the
+    /// quota timer. Kept on disk so the heatmap has them offline.
+    private func refreshCodexHistory(_ credentials: CodexCredentials) async {
+        guard !codexHistoryInFlight, codexHistory?.isStale() ?? true else { return }
+        codexHistoryInFlight = true
+        defer { codexHistoryInFlight = false }
+        guard let history = try? await CodexUsageHistory.fetch(credentials: credentials) else { return }
+        codexHistory = history
+        CodexHistoryStore.standard.save(history)
+        snapshot = localSnapshot.applying(history)
     }
 
     private func loadClaudeCredentials() async throws -> ClaudeCredentials {

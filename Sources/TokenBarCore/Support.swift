@@ -249,7 +249,9 @@ public enum TokenFormat {
     }
 
     public static func breakdown(_ t: TokenCounts) -> String {
-        "输入 \(short(t.input)) · 输出 \(short(t.output)) · 缓存读 \(short(t.cacheRead)) · 缓存写 \(short(t.cacheWrite))"
+        var text = "输入 \(short(t.input)) · 输出 \(short(t.output)) · 缓存读 \(short(t.cacheRead)) · 缓存写 \(short(t.cacheWrite))"
+        if t.unattributed > 0 { text += " · 账号记录 \(short(t.unattributed))" }
+        return text
     }
 }
 

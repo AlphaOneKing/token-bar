@@ -42,22 +42,27 @@ public struct TokenCounts: Codable, Sendable, Hashable {
     public var cacheRead: Int
     public var cacheWrite: Int
     public var reasoning: Int
+    /// Tokens known only as a total, with no input/output/cache split: the
+    /// part of an account-level daily figure (Codex) that local logs do not
+    /// cover. Counted in every total.
+    public var unattributed: Int
 
-    public init(input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0, reasoning: Int = 0) {
+    public init(input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0, reasoning: Int = 0, unattributed: Int = 0) {
         self.input = input
         self.output = output
         self.cacheRead = cacheRead
         self.cacheWrite = cacheWrite
         self.reasoning = reasoning
+        self.unattributed = unattributed
     }
 
     public static let zero = TokenCounts()
 
     /// Everything the provider counted, cache reads included.
-    public var total: Int { input + output + cacheRead + cacheWrite }
+    public var total: Int { input + output + cacheRead + cacheWrite + unattributed }
 
     public func total(includeCacheRead: Bool) -> Int {
-        includeCacheRead ? total : input + output + cacheWrite
+        includeCacheRead ? total : input + output + cacheWrite + unattributed
     }
 
     public static func + (lhs: TokenCounts, rhs: TokenCounts) -> TokenCounts {
@@ -66,7 +71,8 @@ public struct TokenCounts: Codable, Sendable, Hashable {
             output: lhs.output + rhs.output,
             cacheRead: lhs.cacheRead + rhs.cacheRead,
             cacheWrite: lhs.cacheWrite + rhs.cacheWrite,
-            reasoning: lhs.reasoning + rhs.reasoning
+            reasoning: lhs.reasoning + rhs.reasoning,
+            unattributed: lhs.unattributed + rhs.unattributed
         )
     }
 
@@ -167,6 +173,25 @@ public struct AgentUsage: Sendable {
     public func dailyTotals(includeCacheRead: Bool) -> [DayKey: Int] {
         days.mapValues { $0.tokens.total(includeCacheRead: includeCacheRead) }
     }
+
+    /// Raises each day to an account-level daily total (`history`, days up to
+    /// and including `asOf`), adding the missing part as `unattributed`. A
+    /// day where local logs already show as much or more is left alone, so
+    /// the rule per day is max(account, local) and local detail is kept.
+    public func raised(toAccountTotals history: [DayKey: Int], through asOf: DayKey?) -> AgentUsage {
+        var result = self
+        for (day, total) in history where asOf.map({ day <= $0 }) ?? true {
+            let local = result.days[day]?.tokens.total ?? 0
+            guard total > local else { continue }
+            var d = result.days[day] ?? DayUsage()
+            d.add(TokenCounts(unattributed: total - local), model: AgentUsage.accountOnlyModel)
+            result.days[day] = d
+        }
+        return result
+    }
+
+    /// The model name under which account-only tokens are filed.
+    public static let accountOnlyModel = "账号记录（本机日志之外）"
 
     public func merged(with other: AgentUsage) -> AgentUsage {
         var result = self
