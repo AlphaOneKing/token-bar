@@ -41,21 +41,25 @@ struct AgentSwitcher: View {
         GlassEffectContainer(spacing: 4) {
             HStack(spacing: 8) {
                 ForEach(model.visibleAgents) { agent in
-                    pill(title: agent.shortName, symbol: agent.symbol, tint: agent.tint, target: .agent(agent))
+                    pill(title: agent.shortName, kind: AgentIconKind(agent), tint: agent.tint, target: .agent(agent))
                 }
                 if model.visibleAgents.count > 1 {
-                    pill(title: "全部", symbol: "square.grid.2x2", tint: .blue, target: .all)
+                    pill(title: "全部", kind: .all, tint: .blue, target: .all)
                 }
             }
         }
     }
 
-    private func pill(title: String, symbol: String, tint: Color, target: Selection) -> some View {
+    private func pill(title: String, kind: AgentIconKind, tint: Color, target: Selection) -> some View {
         let isOn = model.selection == target
         return Button {
             withAnimation(.smooth(duration: 0.25)) { model.selection = target }
         } label: {
-            Label(title, systemImage: symbol)
+            HStack(spacing: 5) {
+                AgentIcon(kind, size: 14)
+                Text(title)
+            }
+                .frame(minHeight: 16) // same pill height as the old SF Symbol label
                 .font(.system(size: 12, weight: isOn ? .semibold : .regular))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
@@ -105,7 +109,10 @@ struct AgentQuotaRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if compact {
-                Label(agent.shortName, systemImage: agent.symbol)
+                HStack(spacing: 5) {
+                    AgentIcon(agent, size: 12)
+                    Text(agent.shortName)
+                }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(agent.tint)
             }
