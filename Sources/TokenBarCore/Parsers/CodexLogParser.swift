@@ -71,12 +71,14 @@ public enum CodexLogParser {
         public var latestRateLimits: CodexRateLimitSnapshot?
     }
 
-    static let needles = [Data("token_count".utf8), Data("turn_context".utf8)]
+    static let needles = [Data("token_count".utf8), Data("turn_context".utf8), Data("session_meta".utf8)]
 
     public static func parse(data: Data, calendar: Calendar, fallbackDate: Date = Date()) -> Result {
         var records: [UsageRecord] = []
         var latest: CodexRateLimitSnapshot?
         var model = "unknown"
+        var cwd: String?
+        var session: String?
         var previousTotals: [String: Int]?
         var bucketer = DayBucketer(calendar: calendar)
 
@@ -85,7 +87,13 @@ public enum CodexLogParser {
             let type = object["type"] as? String
             let date = Timestamp.parse(object["timestamp"])
 
+            if type == "session_meta" {
+                if let c = payload["cwd"] as? String, !c.isEmpty { cwd = c }
+                session = (payload["id"] as? String) ?? (payload["session_id"] as? String) ?? session
+                return
+            }
             if type == "turn_context" {
+                if let c = payload["cwd"] as? String, !c.isEmpty { cwd = c }
                 if let m = payload["model"] as? String, !m.isEmpty { model = m }
                 return
             }
@@ -144,7 +152,8 @@ public enum CodexLogParser {
             // gpt-5.5 bills requests with more than 272K input tokens at a
             // higher rate; they are filed under a long-prompt variant.
             let key = PriceVariant.key(model: model, longPrompt: input > 272_000 && PriceVariant.hasLongPromptTier(model))
-            records.append(UsageRecord(day: bucketer.key(for: date ?? fallbackDate), model: key, tokens: counts, dedupeKey: nil))
+            records.append(UsageRecord(day: bucketer.key(for: date ?? fallbackDate), model: key, tokens: counts, dedupeKey: nil,
+                                       project: cwd, session: session))
         }
         return Result(records: records, latestRateLimits: latest)
     }

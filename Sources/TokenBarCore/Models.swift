@@ -123,28 +123,61 @@ public struct UsageRecord: Sendable, Hashable {
     /// resumed Claude Code session copies earlier messages). Only the largest
     /// copy is counted. `nil` means the record is never deduplicated.
     public var dedupeKey: UInt64?
+    /// The working directory the request ran in (raw path), if known.
+    public var project: String?
+    /// The session or conversation it belongs to, if known.
+    public var session: String?
 
-    public init(day: DayKey, model: String, tokens: TokenCounts, dedupeKey: UInt64? = nil) {
+    public init(day: DayKey, model: String, tokens: TokenCounts, dedupeKey: UInt64? = nil, project: String? = nil, session: String? = nil) {
         self.day = day
         self.model = model
         self.tokens = tokens
         self.dedupeKey = dedupeKey
+        self.project = project
+        self.session = session
     }
+
+    /// Key for summing records that are not deduplicated (model, project, session).
+    var groupKey: String { [model, project ?? "", session ?? ""].joined(separator: "\u{1}") }
+
+    static func splitGroupKey(_ key: String) -> (model: String, project: String?, session: String?) {
+        let parts = key.split(separator: "\u{1}", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3 else { return (key, nil, nil) }
+        return (parts[0], parts[1].isEmpty ? nil : parts[1], parts[2].isEmpty ? nil : parts[2])
+    }
+}
+
+/// One project's share of a day.
+public struct ProjectSlice: Sendable, Hashable {
+    public var byModel: [String: TokenCounts] = [:]
+    public var sessions: Set<String> = []
 }
 
 public struct DayUsage: Sendable, Hashable {
     public var tokens: TokenCounts
     public var byModel: [String: TokenCounts]
+    /// Keyed by raw project path; `ProjectSlice.unknownKey` when there is
+    /// none, `accountKey` for account-level totals with no project.
+    public var projects: [String: ProjectSlice]
 
-    public init(tokens: TokenCounts = .zero, byModel: [String: TokenCounts] = [:]) {
+    public init(tokens: TokenCounts = .zero, byModel: [String: TokenCounts] = [:], projects: [String: ProjectSlice] = [:]) {
         self.tokens = tokens
         self.byModel = byModel
+        self.projects = projects
     }
 
-    public mutating func add(_ counts: TokenCounts, model: String) {
+    public mutating func add(_ counts: TokenCounts, model: String, project: String? = nil, session: String? = nil) {
         tokens += counts
         byModel[model, default: .zero] += counts
+        let key = project.flatMap { $0.isEmpty ? nil : $0 } ?? ProjectSlice.unknownKey
+        projects[key, default: ProjectSlice()].byModel[model, default: .zero] += counts
+        if let session { projects[key]?.sessions.insert(session) }
     }
+}
+
+extension ProjectSlice {
+    public static let unknownKey = "\u{0}unknown"
+    public static let accountKey = "\u{0}account"
 }
 
 /// Daily usage for one agent (or several agents merged together).
@@ -187,7 +220,7 @@ public struct AgentUsage: Sendable {
             let local = result.days[day]?.tokens.total ?? 0
             guard total > local else { continue }
             var d = result.days[day] ?? DayUsage()
-            d.add(TokenCounts(unattributed: total - local), model: AgentUsage.accountOnlyModel)
+            d.add(TokenCounts(unattributed: total - local), model: AgentUsage.accountOnlyModel, project: ProjectSlice.accountKey)
             result.days[day] = d
         }
         return result
@@ -200,8 +233,13 @@ public struct AgentUsage: Sendable {
         var result = self
         for (day, usage) in other.days {
             var d = result.days[day] ?? DayUsage()
-            for (model, counts) in usage.byModel {
-                d.add(counts, model: model)
+            d.tokens += usage.tokens
+            for (model, counts) in usage.byModel { d.byModel[model, default: .zero] += counts }
+            for (project, slice) in usage.projects {
+                var target = d.projects[project] ?? ProjectSlice()
+                for (model, counts) in slice.byModel { target.byModel[model, default: .zero] += counts }
+                target.sessions.formUnion(slice.sessions)
+                d.projects[project] = target
             }
             result.days[day] = d
         }

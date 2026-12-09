@@ -95,6 +95,8 @@ struct HeatmapCard: View {
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
+            ProjectsRow()
+                .padding(.top, -2) // keeps the card at most 22 pt taller
         }
         .contentShape(Rectangle())
         .onTapGesture { model.heatmapSelection = nil }

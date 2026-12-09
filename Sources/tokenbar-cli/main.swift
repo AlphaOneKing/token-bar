@@ -95,6 +95,25 @@ do {
     print("全部：" + ["今天", "本周", "本月", "累计"].map { "\($0) \(money(all[$0] ?? CostSummary()))" }.joined(separator: " "))
 }
 
+// Projects, last 30 days (--projects).
+if arguments.contains("--projects") {
+    let calendar = Calendar.current
+    let today = DayKey(Date(), calendar: calendar)
+    let start = DayKey(calendar.date(byAdding: .day, value: -29, to: Date()) ?? Date(), calendar: calendar)
+    let book = PriceBook.defaults
+    for group in [AgentID.allCases.filter { onlyAgents.contains($0) }] + AgentID.allCases.filter { onlyAgents.contains($0) }.map { [$0] } {
+        let usages = group.map { agent in
+            (agent: agent, usage: snapshot.usage(for: agent),
+             accountOnlyRate: agent == .codex ? CostCalculator.blendedRate(localSnapshot.usage(for: .codex), book: book) : nil)
+        }
+        let report = ProjectReport.build(usages, range: start...today, book: book)
+        print("\n== 项目（近 30 天，\(group.map(\.shortName).joined(separator: "+"))）估算总计 \(TokenFormat.usd(report.totalCost.usd, estimated: report.totalCost.isEstimated)) · 会话 \(report.sessions) · 项目 \(report.projectCount) ==")
+        for row in report.rows.prefix(12) {
+            print("   \(row.name)  \(TokenFormat.usd(row.cost.usd, estimated: row.cost.isEstimated)) · \(TokenFormat.short(row.tokens)) · 会话 \(row.sessions) · \(row.agents.map(\.shortName).joined(separator: "/"))")
+        }
+    }
+}
+
 func printQuota(_ info: QuotaInfo) {
     let plan = info.plan.map { "（\($0)）" } ?? ""
     print("\(info.agent.displayName)\(plan)")

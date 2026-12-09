@@ -12,6 +12,7 @@ public enum ClaudeLogParser {
     public static func parse(data: Data, calendar: Calendar) -> [UsageRecord] {
         var records: [UsageRecord] = []
         var models: [String: String] = [:]
+        var sessionProjects: [String: String] = [:]
         var bucketer = DayBucketer(calendar: calendar)
 
         JSONLines.forEachObject(in: data, containingAny: [needle]) { object in
@@ -59,7 +60,22 @@ public enum ClaudeLogParser {
                 key = StableHash.fnv1a64("claude|\(messageID)|\(requestID)")
             }
 
-            records.append(UsageRecord(day: bucketer.key(for: date), model: model, tokens: counts, dedupeKey: key))
+            // Project and session, sharing one string per distinct value.
+            func shared(_ value: String?) -> String? {
+                guard let value, !value.isEmpty else { return nil }
+                if let existing = models[value] { return existing }
+                models[value] = value
+                return value
+            }
+            // A session belongs to the folder Claude Code was started in,
+            // even when it later works in a subfolder.
+            let session = shared(object["sessionId"] as? String)
+            var project = shared(object["cwd"] as? String)
+            if let session {
+                if let first = sessionProjects[session] { project = first } else if let project { sessionProjects[session] = project }
+            }
+            records.append(UsageRecord(day: bucketer.key(for: date), model: model, tokens: counts, dedupeKey: key,
+                                       project: project, session: session))
         }
         return records
     }

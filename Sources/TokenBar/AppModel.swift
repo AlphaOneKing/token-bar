@@ -221,6 +221,30 @@ final class AppModel {
         selectedAgents.contains(.antigravity) ? "Antigravity 来自本地对话数据库，仅含本机" : nil
     }
 
+    // MARK: Projects
+
+    /// The heatmap selection's days, or the last 30 days.
+    var projectRange: (range: ClosedRange<DayKey>, label: String) {
+        let heat = heatmap
+        if let selection = heatmapSelection, let range = selection.dayRange(in: heat, mode: heatmapMode) {
+            let from = HeatmapRangeSummary.dayText(range.lowerBound), to = HeatmapRangeSummary.dayText(range.upperBound)
+            return (range, range.lowerBound == range.upperBound ? from : "\(from) – \(to)")
+        }
+        let calendar = Calendar.current
+        let today = DayKey(Date(), calendar: calendar)
+        let start = DayKey(calendar.date(byAdding: .day, value: -29, to: Date()) ?? Date(), calendar: calendar)
+        return (start...today, "近 30 天")
+    }
+
+    /// Usage per project for the selected agents and `projectRange`.
+    var projectReport: ProjectReport {
+        let usages = selectedAgents.map { agent in
+            (agent: agent, usage: snapshot.usage(for: agent),
+             accountOnlyRate: agent == .codex ? CostCalculator.blendedRate(localSnapshot.usage(for: .codex), book: priceBook) : nil)
+        }
+        return ProjectReport.build(usages, range: projectRange.range, book: priceBook)
+    }
+
     /// The heatmap summary for the current selection, or nil for the default.
     func heatmapSelectionText(_ heat: HeatmapModel) -> String? {
         guard let selection = heatmapSelection,

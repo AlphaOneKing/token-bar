@@ -171,11 +171,12 @@ public enum AntigravityHistoryReader {
 
     /// All usage records in one conversation database. Each record's
     /// dedupe key is the session (file name) plus the row index.
-    public static func records(database url: URL, calendar: Calendar) throws -> [UsageRecord] {
+    /// Copies a database and its WAL into a new temporary folder; the caller
+    /// removes the folder.
+    static func copyDatabase(_ url: URL) throws -> (folder: URL, copy: URL) {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("TokenBar-agy-\(UUID().uuidString)", isDirectory: true)
         try? fm.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: work) }
         let copy = work.appendingPathComponent("conversation.db")
         do {
             try fm.copyItem(at: url, to: copy)
@@ -184,8 +185,48 @@ public enum AntigravityHistoryReader {
                 try fm.copyItem(at: wal, to: URL(fileURLWithPath: copy.path + "-wal"))
             }
         } catch {
+            try? fm.removeItem(at: work)
             throw ReadError.copy
         }
+        return (work, copy)
+    }
+
+    /// Conversation id → workspace folder, from `conversation_summaries.db`
+    /// next to a conversations folder (`workspace_uris`: a JSON list of
+    /// file URIs; the first is used).
+    public static func workspaces(conversationsFolder: URL) -> [String: String] {
+        let summaries = conversationsFolder.deletingLastPathComponent().appendingPathComponent("conversation_summaries.db")
+        guard FileManager.default.fileExists(atPath: summaries.path),
+              let (folder, copy) = try? copyDatabase(summaries) else { return [:] }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(copy.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
+            sqlite3_close(db)
+            return [:]
+        }
+        defer { sqlite3_close(db) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT conversation_id, workspace_uris FROM conversation_summaries", -1, &statement, nil) == SQLITE_OK else { return [:] }
+        defer { sqlite3_finalize(statement) }
+        var map: [String: String] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let id = sqlite3_column_text(statement, 0), let uris = sqlite3_column_text(statement, 1) else { continue }
+            if let path = workspacePath(fromURIs: String(cString: uris)) { map[String(cString: id)] = path }
+        }
+        return map
+    }
+
+    /// The first file URI of a JSON list such as `["file:///Users/me/app"]`.
+    public static func workspacePath(fromURIs text: String) -> String? {
+        guard let list = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String],
+              let first = list.first, let url = URL(string: first), url.isFileURL else { return nil }
+        let path = url.path
+        return path.isEmpty ? nil : path
+    }
+
+    public static func records(database url: URL, calendar: Calendar, project: String? = nil) throws -> [UsageRecord] {
+        let (work, copy) = try copyDatabase(url)
+        defer { try? FileManager.default.removeItem(at: work) }
 
         // The copy is opened read-write so SQLite can replay the copied
         // write-ahead log (a read-only open cannot build the -shm index).
@@ -229,7 +270,8 @@ public enum AntigravityHistoryReader {
             let tokens = turn.tokens
             guard tokens.total > 0 else { continue }
             records.append(UsageRecord(day: bucketer.key(for: time), model: turn.model, tokens: tokens,
-                                       dedupeKey: StableHash.fnv1a64("antigravity|\(session)|\(index)")))
+                                       dedupeKey: StableHash.fnv1a64("antigravity|\(session)|\(index)"),
+                                       project: project, session: session))
         }
         return records
     }

@@ -76,7 +76,7 @@ public actor UsageScanner {
             if record.dedupeKey != nil {
                 keyed.append(record)
             } else {
-                unkeyed[record.day, default: [:]][record.model, default: .zero] += record.tokens
+                unkeyed[record.day, default: [:]][record.groupKey, default: .zero] += record.tokens
             }
         }
     }
@@ -98,6 +98,13 @@ public actor UsageScanner {
         }
 
         var fileCount = 0
+        // Antigravity: which workspace each conversation belongs to.
+        var antigravityProjects: [String: String] = [:]
+        if agents.contains(.antigravity) {
+            for root in locations.antigravityRoots {
+                antigravityProjects.merge(AntigravityHistoryReader.workspaces(conversationsFolder: root)) { a, _ in a }
+            }
+        }
         for agent in agents {
             var current = entries[agent] ?? [:]
             var seen = Set<String>()
@@ -109,7 +116,9 @@ public actor UsageScanner {
                 if agent == .antigravity {
                     // SQLite: read from a copy, never from Antigravity's own file.
                     var entry = FileEntry(size: file.size, mtime: file.mtime)
-                    guard let records = try? AntigravityHistoryReader.records(database: file.url, calendar: calendar) else { continue }
+                    let session = file.url.deletingPathExtension().lastPathComponent
+                    guard let records = try? AntigravityHistoryReader.records(
+                        database: file.url, calendar: calendar, project: antigravityProjects[session]) else { continue }
                     for record in records { entry.add(record) }
                     current[path] = entry
                     continue
@@ -203,7 +212,10 @@ public enum UsageAggregator {
         for file in files {
             for (day, models) in file.unkeyed {
                 var d = days[day] ?? DayUsage()
-                for (model, counts) in models { d.add(counts, model: model) }
+                for (key, counts) in models {
+                    let k = UsageRecord.splitGroupKey(key)
+                    d.add(counts, model: k.model, project: k.project, session: k.session)
+                }
                 days[day] = d
             }
             for record in file.keyed {
@@ -214,7 +226,7 @@ public enum UsageAggregator {
         }
         for record in best.values {
             var d = days[record.day] ?? DayUsage()
-            d.add(record.tokens, model: record.model)
+            d.add(record.tokens, model: record.model, project: record.project, session: record.session)
             days[record.day] = d
         }
         return AgentUsage(days: days)
@@ -227,7 +239,7 @@ public enum UsageAggregator {
             if record.dedupeKey != nil {
                 file.keyed.append(record)
             } else {
-                file.unkeyed[record.day, default: [:]][record.model, default: .zero] += record.tokens
+                file.unkeyed[record.day, default: [:]][record.groupKey, default: .zero] += record.tokens
             }
         }
         return combine([file])
