@@ -14,7 +14,7 @@ enum Selection: Hashable {
         } else if let key = storageKey, let agent = AgentID(rawValue: key) {
             self = .agent(agent)
         } else {
-            self = .agent(.codex)
+            self = .all
         }
     }
 
@@ -166,6 +166,15 @@ final class AppModel {
 
     var allTimeTokens: TokenCounts {
         currentUsage.allTime
+    }
+
+    /// Shown in place of the grid summary when the selection has no records.
+    var emptyUsageText: String? {
+        guard snapshot.scannedAt != .distantPast, currentUsage.isEmpty else { return nil }
+        switch selection {
+        case .all: return "本机没有找到 token 记录"
+        case .agent(let agent): return "本机没有 \(agent.displayName) 的 token 记录"
+        }
     }
 
     var heatmap: HeatmapModel {

@@ -66,7 +66,7 @@ struct HeatmapCard: View {
             .frame(width: CGFloat(heat.columns.count) * (cellSize + gap), height: 12, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .center)
 
-            Text(hoverText ?? heat.summary)
+            Text(hoverText ?? model.emptyUsageText ?? heat.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
