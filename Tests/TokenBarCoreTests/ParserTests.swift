@@ -84,6 +84,14 @@ struct ParserTests {
         #expect(afterReset.windows.first?.usedPercent == 0)
     }
 
+    @Test func codexCacheWriteIsPartOfInput() {
+        let line = #"{"timestamp":"2026-12-01T10:00:10.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":600,"cache_write_input_tokens":300,"output_tokens":50,"reasoning_output_tokens":10,"total_tokens":1050},"last_token_usage":{"input_tokens":1000,"cached_input_tokens":600,"cache_write_input_tokens":300,"output_tokens":50,"reasoning_output_tokens":10,"total_tokens":1050},"last_usage_includes_reasoning":true}}}"#
+        let result = CodexLogParser.parse(data: data([line]), calendar: utc)
+        #expect(result.records.count == 1)
+        #expect(result.records[0].tokens == TokenCounts(input: 100, output: 50, cacheRead: 600, cacheWrite: 300, reasoning: 10))
+        #expect(result.records[0].tokens.total == 1050)
+    }
+
     // MARK: Gemini
 
     @Test func geminiSingleDocument() {

@@ -125,14 +125,19 @@ public enum CodexLogParser {
 
             let input = u["input_tokens"] ?? 0
             let cached = u["cached_input_tokens"] ?? 0
+            let cacheWrite = u["cache_write_input_tokens"] ?? 0
             let output = u["output_tokens"] ?? 0
             let reasoning = u["reasoning_output_tokens"] ?? 0
-            // OpenAI counts cached tokens inside input_tokens.
+            // OpenAI counts cached tokens inside input_tokens; newer Codex
+            // builds also report cache_write_input_tokens, likewise a part of
+            // input_tokens (total_tokens is still input + output).
+            let cacheRead = max(0, min(cached, input))
+            let written = max(0, min(cacheWrite, input - cacheRead))
             let counts = TokenCounts(
-                input: max(0, input - cached),
+                input: max(0, input - cacheRead - written),
                 output: max(0, output),
-                cacheRead: max(0, min(cached, input)),
-                cacheWrite: 0,
+                cacheRead: cacheRead,
+                cacheWrite: written,
                 reasoning: max(0, reasoning)
             )
             guard counts.total > 0 else { return }
