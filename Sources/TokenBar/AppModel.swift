@@ -202,14 +202,16 @@ final class AppModel {
 
     /// Shown in place of the grid summary when the selection has no records.
     var emptyUsageText: String? {
-        if case .agent(let agent) = selection, !agent.hasLocalTokenLogs {
-            return "\(agent.displayName) 不提供本地 token 记录"
-        }
         guard snapshot.scannedAt != .distantPast, currentUsage.isEmpty else { return nil }
         switch selection {
         case .all: return "本机没有找到 token 记录"
         case .agent(let agent): return "本机没有 \(agent.displayName) 的 token 记录"
         }
+    }
+
+    /// Where the selection's token history comes from, when it needs saying.
+    var heatmapSourceNote: String? {
+        selectedAgents.contains(.antigravity) ? "Antigravity 来自本地对话数据库，仅含本机" : nil
     }
 
     var heatmap: HeatmapModel {

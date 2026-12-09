@@ -114,6 +114,15 @@ public struct PriceBook: Codable, Sendable, Equatable {
         .openAI("gpt-6-astra", input: 10, cached: 1.00, output: 50),
         .openAI("gpt-6-luna", input: 0.05, cached: 0.005, output: 0.25),
         .openAI("gpt-5.5", input: 5, cached: 0.50, output: 30),
+        // Google (ai.google.dev/gemini-api/docs/pricing, paid tier): input,
+        // context caching, output (thinking included). Antigravity's routing
+        // variants (e.g. gemini-4-hydrogen-tiered-high) match by prefix.
+        .openAI("gemini-4-carbon", input: 4, cached: 0.20, output: 20),
+        .openAI("gemini-4-argon", input: 4, cached: 0.20, output: 20),
+        .openAI("gemini-4-neon", input: 3, cached: 0.15, output: 15),
+        .openAI("gemini-4-hydrogen", input: 1.50, cached: 0.075, output: 7.50),
+        .openAI("gemini-3.5-flash-lite", input: 0.30, cached: 0.03, output: 2.50),
+        .openAI("gemini-3.1-flash-lite", input: 0.25, cached: 0.025, output: 1.50),
         .openAI("gpt-5.5 (long)", input: 10, cached: 1.00, output: 45),
     ])
 

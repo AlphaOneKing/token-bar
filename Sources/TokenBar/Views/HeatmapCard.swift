@@ -70,6 +70,12 @@ struct HeatmapCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+            if let note = model.heatmapSourceNote {
+                Text(note)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
         }
         .onHover { inside in
             if !inside { hoverText = nil }

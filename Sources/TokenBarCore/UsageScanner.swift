@@ -4,8 +4,10 @@ import Foundation
 public struct LogLocations: Sendable {
     public var claudeRoots: [URL]
     public var codexRoots: [URL]
+    public var antigravityRoots: [URL]
 
-    public init(claudeRoots: [URL], codexRoots: [URL]) {
+    public init(claudeRoots: [URL], codexRoots: [URL], antigravityRoots: [URL] = []) {
+        self.antigravityRoots = antigravityRoots
         self.claudeRoots = claudeRoots
         self.codexRoots = codexRoots
     }
@@ -27,14 +29,15 @@ public struct LogLocations: Sendable {
             codexHome.appendingPathComponent("archived_sessions", isDirectory: true),
         ]
 
-        return LogLocations(claudeRoots: claude, codexRoots: codex)
+        return LogLocations(claudeRoots: claude, codexRoots: codex,
+                            antigravityRoots: AntigravityHistoryReader.roots(home: home, environment: environment))
     }
 
     func roots(for agent: AgentID) -> [URL] {
         switch agent {
         case .claude: return claudeRoots
         case .codex: return codexRoots
-        case .antigravity: return []
+        case .antigravity: return antigravityRoots
         }
     }
 
@@ -46,7 +49,7 @@ public struct LogLocations: Sendable {
         case .codex:
             return url.pathExtension == "jsonl" && name.hasPrefix("rollout-")
         case .antigravity:
-            return false
+            return url.pathExtension == "db"
         }
     }
 }
@@ -103,6 +106,14 @@ public actor UsageScanner {
                 seen.insert(path)
                 fileCount += 1
                 if let entry = current[path], entry.size == file.size, entry.mtime == file.mtime { continue }
+                if agent == .antigravity {
+                    // SQLite: read from a copy, never from Antigravity's own file.
+                    var entry = FileEntry(size: file.size, mtime: file.mtime)
+                    guard let records = try? AntigravityHistoryReader.records(database: file.url, calendar: calendar) else { continue }
+                    for record in records { entry.add(record) }
+                    current[path] = entry
+                    continue
+                }
                 guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else { continue }
                 current[path] = parse(agent: agent, data: data, file: file, calendar: calendar)
             }
@@ -166,11 +177,17 @@ public actor UsageScanner {
                 guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
                 let path = url.resolvingSymlinksInPath().path
                 guard seenPaths.insert(path).inserted else { continue }
-                found.append(FoundFile(
-                    url: url,
-                    size: Int64(values.fileSize ?? 0),
-                    mtime: values.contentModificationDate?.timeIntervalSince1970 ?? 0
-                ))
+                var size = Int64(values.fileSize ?? 0)
+                var mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+                if agent == .antigravity {
+                    // New rows land in the write-ahead log first.
+                    let wal = URL(fileURLWithPath: url.path + "-wal")
+                    if let w = try? wal.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
+                        size += Int64(w.fileSize ?? 0)
+                        mtime = max(mtime, w.contentModificationDate?.timeIntervalSince1970 ?? 0)
+                    }
+                }
+                found.append(FoundFile(url: url, size: size, mtime: mtime))
             }
         }
         return found

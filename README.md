@@ -1,6 +1,6 @@
 # Token bar
 
-一个 macOS 菜单栏应用：看 Claude Code、Codex、Antigravity 的订阅额度、重置卡，以及 Claude Code 和 Codex 每天用了多少 token。
+一个 macOS 菜单栏应用：看 Claude Code、Codex、Antigravity 的订阅额度、重置卡，以及三家每天用了多少 token、按 API 价折算多少钱。
 
 - 菜单栏图标显示当前 agent 的剩余额度（也可以改成今日 token 数）
 - 点开是液态玻璃（Liquid Glass）弹窗：一排标签一键切换 agent（单色图标 + 名字 + 当前用量细条），下面是额度条、今天 / 本周 / 累计小计，以及每天 / 每周 / 累计总量三种热力图
@@ -76,7 +76,7 @@ swift build --target TokenBarCoreTests -Xswiftc -load-plugin-library -Xswiftc /L
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects/**/*.jsonl`、`~/.config/claude/projects` | `api.anthropic.com/api/oauth/usage`，令牌取自钥匙串 `Claude Code-credentials` |
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl`、`~/.codex/archived_sessions` | `chatgpt.com/backend-api/wham/usage`，令牌取自 `~/.codex/auth.json`；失败时用日志里最近一次的额度快照 |
-| Antigravity | 不提供本地 token 记录 | 本机 Antigravity 语言服务（`language_server`）的 `RetrieveUserQuotaSummary`，只连 127.0.0.1；访问令牌取自该进程自己的启动参数或环境变量。Antigravity 关着时显示上一次读到的额度 |
+| Antigravity | `~/.gemini/antigravity/conversations/*.db`、`~/.gemini/antigravity-cli/conversations/*.db` 的 `gen_metadata` 表（protobuf，字段布局参考 [CodexBar](https://github.com/steipete/CodexBar) 的 Antigravity 本地读取，MIT），先复制到临时目录再读，只含本机 | 本机 Antigravity 语言服务（`language_server`）的 `RetrieveUserQuotaSummary`，只连 127.0.0.1；访问令牌取自该进程自己的启动参数或环境变量。Antigravity 关着时显示上一次读到的额度 |
 
 重置卡：Claude Code 来自同一个 `oauth/usage` 接口的 `cedar_ember=1`（完整重置和 Fable 重置），Codex 来自 `wham/usage` 和 `wham/rate-limit-reset-credits`。Token bar 只读取，从不使用重置卡。
 

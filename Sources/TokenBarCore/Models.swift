@@ -25,10 +25,8 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable, Hash
     }
 
     /// Whether Token bar can read this agent's token history from disk.
-    /// Antigravity keeps none in a readable form.
-    public var hasLocalTokenLogs: Bool {
-        self != .antigravity
-    }
+    /// (All three can: Antigravity from its local conversation databases.)
+    public var hasLocalTokenLogs: Bool { true }
 }
 
 /// Token counts for one request, one day, or any sum of them.
