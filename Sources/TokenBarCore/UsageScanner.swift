@@ -4,12 +4,10 @@ import Foundation
 public struct LogLocations: Sendable {
     public var claudeRoots: [URL]
     public var codexRoots: [URL]
-    public var geminiRoots: [URL]
 
-    public init(claudeRoots: [URL], codexRoots: [URL], geminiRoots: [URL]) {
+    public init(claudeRoots: [URL], codexRoots: [URL]) {
         self.claudeRoots = claudeRoots
         self.codexRoots = codexRoots
-        self.geminiRoots = geminiRoots
     }
 
     public static func standard(home: URL = HomeDirectory.url, environment: [String: String] = ProcessInfo.processInfo.environment) -> LogLocations {
@@ -29,15 +27,13 @@ public struct LogLocations: Sendable {
             codexHome.appendingPathComponent("archived_sessions", isDirectory: true),
         ]
 
-        let gemini = [home.appendingPathComponent(".gemini/tmp", isDirectory: true)]
-        return LogLocations(claudeRoots: claude, codexRoots: codex, geminiRoots: gemini)
+        return LogLocations(claudeRoots: claude, codexRoots: codex)
     }
 
     func roots(for agent: AgentID) -> [URL] {
         switch agent {
         case .claude: return claudeRoots
         case .codex: return codexRoots
-        case .gemini: return geminiRoots
         case .antigravity: return []
         }
     }
@@ -49,11 +45,6 @@ public struct LogLocations: Sendable {
             return url.pathExtension == "jsonl"
         case .codex:
             return url.pathExtension == "jsonl" && name.hasPrefix("rollout-")
-        case .gemini:
-            let ext = url.pathExtension
-            return (ext == "json" || ext == "jsonl")
-                && name.hasPrefix("session-")
-                && url.deletingLastPathComponent().lastPathComponent == "chats"
         case .antigravity:
             return false
         }
@@ -150,11 +141,6 @@ public actor UsageScanner {
             let result = CodexLogParser.parse(data: data, calendar: calendar, fallbackDate: fileDate)
             for record in result.records { entry.add(record) }
             entry.rateLimits = result.latestRateLimits
-        case .gemini:
-            let hint = file.url.deletingPathExtension().lastPathComponent
-            for record in GeminiLogParser.parse(data: data, sessionHint: hint, fallbackDate: fileDate, calendar: calendar) {
-                entry.add(record)
-            }
         case .antigravity:
             break
         }

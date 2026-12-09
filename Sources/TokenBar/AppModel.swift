@@ -146,18 +146,6 @@ final class AppModel {
         AgentID.allCases.filter { enabledAgents.contains($0) }
     }
 
-    /// The switcher has room for four agent tabs plus 全部. With more, Gemini
-    /// CLI is left out while it has neither quota nor token records (it comes
-    /// back once there is data, and stays in settings).
-    var switcherAgents: [AgentID] {
-        var agents = visibleAgents
-        if agents.count > 4, agents.contains(.gemini), selection != .agent(.gemini) {
-            let hasQuota: Bool = { if case .loaded? = quotas[.gemini] { return true }; return false }()
-            if !hasQuota, snapshot.usage(for: .gemini).isEmpty { agents.removeAll { $0 == .gemini } }
-        }
-        return agents
-    }
-
     var selectedAgents: [AgentID] {
         switch selection {
         case .all: return visibleAgents
@@ -326,8 +314,6 @@ final class AppModel {
                     throw QuotaError.notLoggedIn("没有找到 Codex 的 ChatGPT 登录信息（~/.codex/auth.json）")
                 }
                 info = try await CodexQuotaClient.fetch(credentials: credentials)
-            case .gemini:
-                info = try await GeminiQuotaClient.fetch()
             case .antigravity:
                 info = try await AntigravityQuotaClient.fetch()
             }
@@ -380,7 +366,6 @@ extension AgentID {
         switch self {
         case .claude: return "asterisk"
         case .codex: return "terminal"
-        case .gemini: return "sparkle"
         case .antigravity: return "triangle"
         }
     }
@@ -389,7 +374,6 @@ extension AgentID {
         switch self {
         case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .codex: return Color(red: 0.30, green: 0.72, blue: 0.62)
-        case .gemini: return Color(red: 0.45, green: 0.52, blue: 1.00)
         case .antigravity: return Color(red: 0.26, green: 0.56, blue: 0.96)
         }
     }

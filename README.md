@@ -1,10 +1,10 @@
 # Token bar
 
-一个 macOS 菜单栏应用：看 Claude Code、Codex、Gemini CLI 的订阅额度和每天用了多少 token。
+一个 macOS 菜单栏应用：看 Claude Code、Codex、Antigravity 的订阅额度、重置卡，以及 Claude Code 和 Codex 每天用了多少 token。
 
 - 菜单栏图标显示当前 agent 的剩余额度（也可以改成今日 token 数）
-- 点开是液态玻璃（Liquid Glass）弹窗：一排胶囊一键切换 agent，下面是额度条、今天 / 本周 / 累计小计，以及每天 / 每周 / 累计总量三种热力图
-- token 数全部来自本机日志，额度来自各家 CLI 的登录状态；数据不发往除各家官方服务器以外的任何地方
+- 点开是液态玻璃（Liquid Glass）弹窗：一排标签一键切换 agent（单色图标 + 名字 + 当前用量细条），下面是额度条、今天 / 本周 / 累计小计，以及每天 / 每周 / 累计总量三种热力图
+- token 数全部来自本机日志，额度来自各家 CLI 的登录状态和本机运行的 Antigravity；数据不发往除各家官方服务器以外的任何地方
 
 ## 系统要求
 
@@ -43,16 +43,17 @@ open build/TokenBar.app
 ### 第一次运行会遇到的提示
 
 - **钥匙串弹窗**：读取 Claude Code 额度时，macOS 会问“TokenBar 想要使用钥匙串中的 Claude Code-credentials”。输入登录密码，点 **始终允许**。每次重新构建后签名会变，可能会再问一次。
-- **额度显示“登录令牌已过期”**：在终端运行一次对应的 CLI（`claude`、`codex` 或 `gemini`），它会自动续期，Token bar 下次刷新就好了。Token bar 只读取令牌，从不自己续期 Claude 和 Codex 的令牌，避免把这两个 CLI 登出。
+- **额度显示“登录令牌已过期”**：在终端运行一次对应的 CLI（`claude` 或 `codex`），它会自动续期，Token bar 下次刷新就好了。Token bar 只读取令牌，从不自己续期 Claude 和 Codex 的令牌，避免把这两个 CLI 登出。
 
 ## 核对数据
 
-自带一个命令行诊断工具，打印最近 14 天每天的 token 和三家额度：
+自带一个命令行诊断工具，打印最近 14 天每天的 token 和各家额度：
 
 ```bash
 swift run tokenbar-cli            # 最近 14 天 + 额度
 swift run tokenbar-cli 30         # 最近 30 天
 swift run tokenbar-cli --no-quota # 不联网，只看日志
+swift run tokenbar-cli --only antigravity  # 只看一家（claude、codex、antigravity）
 ```
 
 Claude Code 的数字可以和 `npx ccusage@latest daily` 对比。
@@ -63,13 +64,21 @@ Claude Code 的数字可以和 `npx ccusage@latest daily` 对比。
 swift test
 ```
 
+只装了 Command Line Tools（没有 Xcode）时，`swift test` 找不到测试宏插件，改用：
+
+```bash
+swift build --target TokenBarCoreTests -Xswiftc -load-plugin-library -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib && swift test --skip-build
+```
+
 ## 数据从哪里来
 
 | Agent | 每日 token | 订阅额度 |
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects/**/*.jsonl`、`~/.config/claude/projects` | `api.anthropic.com/api/oauth/usage`，令牌取自钥匙串 `Claude Code-credentials` |
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl`、`~/.codex/archived_sessions` | `chatgpt.com/backend-api/wham/usage`，令牌取自 `~/.codex/auth.json`；失败时用日志里最近一次的额度快照 |
-| Gemini CLI | `~/.gemini/tmp/*/chats/session-*.json(l)` | `cloudcode-pa.googleapis.com` 的 `retrieveUserQuota`，令牌取自 `~/.gemini/oauth_creds.json` |
+| Antigravity | 不提供本地 token 记录 | 本机 Antigravity 语言服务（`language_server`）的 `RetrieveUserQuotaSummary`，只连 127.0.0.1；访问令牌取自该进程自己的启动参数或环境变量。Antigravity 关着时显示上一次读到的额度 |
+
+重置卡：Claude Code 来自同一个 `oauth/usage` 接口的 `cedar_ember=1`（完整重置和 Fable 重置），Codex 来自 `wham/usage` 和 `wham/rate-limit-reset-credits`。Token bar 只读取，从不使用重置卡。
 
 额度接口都是各家没有公开文档的内部接口，可能随时变化；变化时只有那一家的额度会显示错误，token 统计不受影响。
 
