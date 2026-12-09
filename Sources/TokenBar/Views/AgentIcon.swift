@@ -91,9 +91,13 @@ struct AgentGlyph: View {
     }
 }
 
-/// A small app-style badge: gradient squircle, hairline highlight, white glyph.
-/// A PNG/PDF at ~/Library/Application Support/TokenBar/Icons/<claude|codex|gemini|all>.png
-/// replaces the drawn badge, if you prefer your own artwork.
+/// The icon for one agent. In order: a PNG/PDF the user put at
+/// ~/Library/Application Support/TokenBar/Icons/<claude|codex|gemini|all>.png,
+/// the icon of the vendor's app if it is installed on this Mac (read at run
+/// time, nothing is bundled), or an original drawn badge.
+///
+/// `size` is the visible size of the squircle. App icons carry a transparent
+/// margin, so they are drawn in a larger frame to look the same size.
 struct AgentIcon: View {
     let kind: AgentIconKind
     var size: CGFloat = 14
@@ -115,6 +119,15 @@ struct AgentIcon: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        } else if let app = InstalledAppIconStore.icon(for: kind) {
+            let frame = (size * InstalledAppIconStore.marginScale).rounded()
+            Image(nsImage: app)
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: frame, height: frame)
+                .frame(width: size, height: size)
         } else if kind == .all {
             allTiles
         } else {
@@ -183,5 +196,50 @@ enum CustomIconStore {
         }
         cache[name] = found
         return found
+    }
+}
+
+/// Icons of the vendors' apps installed on this Mac, looked up once.
+@MainActor
+enum InstalledAppIconStore {
+    /// macOS app icons fill about 80% of their canvas; this enlarges the
+    /// frame so the visible squircle matches the drawn badge.
+    static let marginScale: CGFloat = 1.25
+
+    static let bundleIDs: [AgentIconKind: [String]] = [
+        .claude: ["com.anthropic.claudefordesktop", "com.anthropic.claude"],
+        // OpenAI's desktop app reports com.openai.codex on current builds.
+        .codex: ["com.openai.codex", "com.openai.chat"],
+        .gemini: ["com.google.gemini", "com.google.GeminiMacOS", "com.google.Gemini"],
+    ]
+
+    static let appNames: [AgentIconKind: [String]] = [
+        .claude: ["Claude.app"],
+        .codex: ["Codex.app", "ChatGPT.app"],
+        .gemini: ["Gemini.app", "Google Gemini.app"],
+    ]
+
+    private static var cache: [AgentIconKind: NSImage?] = [:]
+
+    static func icon(for kind: AgentIconKind) -> NSImage? {
+        if let cached = cache[kind] { return cached }
+        let image = appURL(for: kind).map { NSWorkspace.shared.icon(forFile: $0.path) }
+        cache[kind] = image
+        return image
+    }
+
+    static func appURL(for kind: AgentIconKind) -> URL? {
+        for id in bundleIDs[kind] ?? [] {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url }
+        }
+        let folders = [URL(fileURLWithPath: "/Applications"),
+                       FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        for folder in folders {
+            for name in appNames[kind] ?? [] {
+                let url = folder.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
+        }
+        return nil
     }
 }
