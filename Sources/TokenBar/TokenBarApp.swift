@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct TokenBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
+    @StateWrapper private var model = AppModel()
 
     var body: some Scene {
         MenuBarExtra {

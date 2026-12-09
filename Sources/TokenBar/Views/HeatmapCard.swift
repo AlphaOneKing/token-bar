@@ -17,7 +17,7 @@ enum HeatPalette {
 /// GitHub-style grid with 每天 / 每周 / 累计总量 tabs.
 struct HeatmapCard: View {
     @Environment(AppModel.self) private var model
-    @State private var hoverText: String?
+    @StateWrapper private var hoverText: String?
 
     private let cellSize: CGFloat = 11
     private let gap: CGFloat = 2.5
