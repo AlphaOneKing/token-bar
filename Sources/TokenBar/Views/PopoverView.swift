@@ -7,7 +7,7 @@ struct PopoverView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if model.showingSettings {
                 SettingsPanel()
             } else {
@@ -33,43 +33,71 @@ extension View {
     }
 }
 
-/// One-click switching between agents: a row of glass capsules.
+/// One-click switching between agents: a row of tabs, each with a
+/// monochrome glyph, the name and a thin bar of the agent's current usage.
 struct AgentSwitcher: View {
     @Environment(AppModel.self) private var model
+    @Namespace private var selectionNamespace
 
     var body: some View {
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: 8) {
-                ForEach(model.visibleAgents) { agent in
-                    pill(title: agent.shortName, kind: AgentIconKind(agent), tint: agent.tint, target: .agent(agent))
-                }
-                if model.visibleAgents.count > 1 {
-                    pill(title: "全部", kind: .all, tint: .blue, target: .all)
-                }
+        HStack(spacing: 4) {
+            ForEach(model.visibleAgents) { agent in
+                tab(title: agent.shortName, kind: AgentIconKind(agent), tint: agent.tint,
+                    usage: model.primaryUsedPercent(for: agent), target: .agent(agent))
+            }
+            if model.visibleAgents.count > 1 {
+                tab(title: "全部", kind: .all, tint: .accentColor, usage: nil, target: .all)
             }
         }
     }
 
-    private func pill(title: String, kind: AgentIconKind, tint: Color, target: Selection) -> some View {
+    private func tab(title: String, kind: AgentIconKind, tint: Color, usage: Double?, target: Selection) -> some View {
         let isOn = model.selection == target
         return Button {
             withAnimation(.smooth(duration: 0.25)) { model.selection = target }
         } label: {
-            HStack(spacing: 5) {
-                AgentIcon(kind, size: 14)
+            VStack(spacing: 3) {
+                MonoAgentGlyph(kind: kind, size: 16)
                 Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                UsageHairline(fraction: usage.map { $0 / 100 }, tint: tint, onAccent: isOn)
             }
-                .frame(minHeight: 16) // same pill height as the old SF Symbol label
-                .font(.system(size: 12, weight: isOn ? .semibold : .regular))
-                .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
-                .contentShape(Capsule())
+            .foregroundStyle(isOn ? Color.white : Color.secondary)
+            .padding(.top, 6)
+            .padding(.bottom, 5)
+            .frame(maxWidth: .infinity)
+            .background {
+                if isOn {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.gradient)
+                        .matchedGeometryEffect(id: "selection", in: selectionNamespace)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
-        .glassEffect(isOn ? Glass.regular.tint(tint.opacity(0.5)) : Glass.regular, in: .capsule)
         .help("切换到 \(title)")
+    }
+}
+
+/// The 3 pt usage bar under a tab's name. Keeps its height when there is
+/// no quota so all tabs line up.
+struct UsageHairline: View {
+    let fraction: Double?
+    let tint: Color
+    let onAccent: Bool
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if let fraction {
+                Capsule().fill(onAccent ? Color.white.opacity(0.3) : Color.secondary.opacity(0.2))
+                Capsule()
+                    .fill(onAccent ? Color.white.opacity(0.95) : tint)
+                    .frame(width: max(3, 32 * min(1, max(0, fraction))))
+            }
+        }
+        .frame(width: 32, height: 3)
     }
 }
 

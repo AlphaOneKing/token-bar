@@ -243,3 +243,100 @@ enum InstalledAppIconStore {
         return nil
     }
 }
+
+/// Monochrome glyphs for the switcher and the menu bar, drawn as templates
+/// so they take the surrounding colour. Lookup order:
+/// 1. ~/Library/Application Support/TokenBar/Icons/<name>-mono.(pdf|png|svg)
+/// 2. the provider icons of CodexBar, if it is installed (read at run time,
+///    nothing is bundled)
+/// 3. Token bar's own line glyphs (AgentGlyph)
+@MainActor
+enum MonoGlyphStore {
+    private static var cache: [AgentIconKind: NSImage?] = [:]
+    private static var menuBarCache: [AgentIconKind: NSImage] = [:]
+
+    static let codexBarNames: [AgentIconKind: String] = [
+        .claude: "ProviderIcon-claude",
+        .codex: "ProviderIcon-codex",
+        .gemini: "ProviderIcon-gemini",
+    ]
+
+    /// Where the glyph comes from, for diagnostics.
+    static func source(for kind: AgentIconKind) -> String {
+        if customURL(for: kind) != nil { return "custom" }
+        if codexBarURL(for: kind) != nil { return "CodexBar" }
+        return "built-in"
+    }
+
+    static func image(for kind: AgentIconKind) -> NSImage? {
+        if let cached = cache[kind] { return cached }
+        let url = customURL(for: kind) ?? codexBarURL(for: kind)
+        let image = url.flatMap { NSImage(contentsOf: $0) }
+        image?.isTemplate = true
+        cache[kind] = image
+        return image
+    }
+
+    static func customURL(for kind: AgentIconKind) -> URL? {
+        guard let dir = CustomIconStore.directory else { return nil }
+        for ext in ["pdf", "png", "svg"] {
+            let url = dir.appendingPathComponent("\(kind.rawValue)-mono.\(ext)")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    static func codexBarURL(for kind: AgentIconKind) -> URL? {
+        guard let name = codexBarNames[kind] else { return nil }
+        var apps: [URL] = []
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.steipete.codexbar") { apps.append(url) }
+        apps.append(URL(fileURLWithPath: "/Applications/CodexBar.app"))
+        for app in apps {
+            let url = app.appendingPathComponent("Contents/Resources/\(name).svg")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    /// A template image for the status item, `points` high.
+    static func menuBarImage(for kind: AgentIconKind, points: CGFloat = 16) -> NSImage {
+        if let cached = menuBarCache[kind] { return cached }
+        let result: NSImage
+        if let source = image(for: kind) {
+            result = NSImage(size: NSSize(width: points, height: points), flipped: false) { rect in
+                source.draw(in: rect)
+                return true
+            }
+        } else {
+            let renderer = ImageRenderer(content: AgentGlyph(kind: kind, size: points).foregroundStyle(.black))
+            renderer.scale = 2
+            result = renderer.nsImage ?? NSImage(size: NSSize(width: points, height: points))
+            result.size = NSSize(width: points, height: points)
+        }
+        result.isTemplate = true
+        menuBarCache[kind] = result
+        return result
+    }
+}
+
+/// A monochrome agent glyph that follows `foregroundStyle`.
+struct MonoAgentGlyph: View {
+    let kind: AgentIconKind
+    var size: CGFloat = 16
+
+    var body: some View {
+        if let image = MonoGlyphStore.image(for: kind) {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+        } else if kind == .all {
+            // Four tiles read heavier than line glyphs; draw them a bit smaller.
+            AgentGlyph(kind: kind, size: size * 0.9).frame(width: size, height: size)
+        } else {
+            AgentGlyph(kind: kind, size: size * 1.25).frame(width: size, height: size)
+        }
+    }
+}

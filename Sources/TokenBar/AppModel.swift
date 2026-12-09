@@ -190,6 +190,12 @@ final class AppModel {
         return info.windows.map(\.remainingPercent).min()
     }
 
+    /// The first window (5-hour where there is one) of an agent's quota.
+    func primaryUsedPercent(for agent: AgentID) -> Double? {
+        guard case .loaded(let info)? = quotas[agent] else { return nil }
+        return info.windows.first?.usedPercent
+    }
+
     var menuBarSymbol: String {
         switch selection {
         case .all: return "chart.bar.xaxis"
