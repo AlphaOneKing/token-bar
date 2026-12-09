@@ -55,7 +55,10 @@ final class AppModel {
     // MARK: Settings (saved in UserDefaults)
 
     var selection: Selection = Selection(storageKey: UserDefaults.standard.string(forKey: Keys.selection)) {
-        didSet { UserDefaults.standard.set(selection.storageKey, forKey: Keys.selection) }
+        didSet {
+            UserDefaults.standard.set(selection.storageKey, forKey: Keys.selection)
+            if selection != oldValue { heatmapSelection = nil }
+        }
     }
 
     var enabledAgents: [AgentID] = AppModel.loadEnabledAgents() {
@@ -99,7 +102,11 @@ final class AppModel {
 
     // MARK: UI state
 
-    var heatmapMode: HeatmapMode = .daily
+    var heatmapMode: HeatmapMode = .daily {
+        didSet { if heatmapMode != oldValue { heatmapSelection = nil } }
+    }
+    /// Cells picked on the heatmap (click or drag); nil shows the default summary.
+    var heatmapSelection: HeatmapSelection?
     var showingSettings = false
     var loginItemError: String?
 
@@ -214,6 +221,16 @@ final class AppModel {
         selectedAgents.contains(.antigravity) ? "Antigravity 来自本地对话数据库，仅含本机" : nil
     }
 
+    /// The heatmap summary for the current selection, or nil for the default.
+    func heatmapSelectionText(_ heat: HeatmapModel) -> String? {
+        guard let selection = heatmapSelection,
+              let range = selection.dayRange(in: heat, mode: heatmapMode) else { return nil }
+        return HeatmapRangeSummary.text(
+            mode: heatmapMode, range: range, single: selection.isSingle,
+            values: currentUsage.dailyTotals(includeCacheRead: includeCacheReads),
+            cost: cost(days: range))
+    }
+
     var heatmap: HeatmapModel {
         HeatmapBuilder.build(
             values: currentUsage.dailyTotals(includeCacheRead: includeCacheReads),
@@ -246,7 +263,10 @@ final class AppModel {
     /// The selection's usage priced at API list prices. Codex days known
     /// only as account totals are estimated from recent local detail.
     func cost(_ period: CostPeriod) -> CostSummary {
-        let range = dayRange(period)
+        cost(days: dayRange(period))
+    }
+
+    func cost(days range: ClosedRange<DayKey>?) -> CostSummary {
         return selectedAgents.filter(\.hasLocalTokenLogs).reduce(CostSummary()) { sum, agent in
             let rate = agent == .codex ? CostCalculator.blendedRate(localSnapshot.usage(for: .codex), book: priceBook) : nil
             return sum + CostCalculator.cost(snapshot.usage(for: agent), days: range, book: priceBook, accountOnlyRate: rate)
@@ -302,6 +322,7 @@ final class AppModel {
     // MARK: Actions
 
     func popoverOpened() {
+        heatmapSelection = nil
         Task { await refreshUsage() }
         if let last = lastQuotaRefresh, Date().timeIntervalSince(last) < 60 { return }
         refreshQuotas()

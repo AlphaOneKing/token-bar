@@ -35,6 +35,16 @@ public struct HeatmapColumn: Identifiable, Hashable, Sendable {
 public struct HeatmapModel: Sendable {
     public let columns: [HeatmapColumn]
     public let summary: String
+    /// The day of every cell, column by column (7 per column).
+    public var days: [[DayKey]] = []
+    public var today: DayKey = DayKey(year: 1970, month: 1, day: 1)
+
+    public init(columns: [HeatmapColumn], summary: String, days: [[DayKey]] = [], today: DayKey = DayKey(year: 1970, month: 1, day: 1)) {
+        self.columns = columns
+        self.summary = summary
+        self.days = days
+        self.today = today
+    }
 }
 
 /// Lays out a GitHub-style grid: one column per week, seven rows, the current
@@ -75,14 +85,18 @@ public enum HeatmapBuilder {
             previousMonth = month
         }
 
+        var model: HeatmapModel
         switch mode {
         case .daily:
-            return daily(values: values, grid: grid, labels: labels, todayKey: todayKey, weeks: weekCount)
+            model = daily(values: values, grid: grid, labels: labels, todayKey: todayKey, weeks: weekCount)
         case .weekly:
-            return weekly(values: values, grid: grid, labels: labels, todayKey: todayKey, weeks: weekCount)
+            model = weekly(values: values, grid: grid, labels: labels, todayKey: todayKey, weeks: weekCount)
         case .cumulative:
-            return cumulative(values: values, grid: grid, labels: labels, todayKey: todayKey)
+            model = cumulative(values: values, grid: grid, labels: labels, todayKey: todayKey)
         }
+        model.days = grid
+        model.today = todayKey
+        return model
     }
 
     static func daily(values: [DayKey: Int], grid: [[DayKey]], labels: [String?], todayKey: DayKey, weeks: Int) -> HeatmapModel {
