@@ -4,13 +4,14 @@ import TokenBarCore
 
 /// Which badge to draw: one agent, or the "全部" tile.
 enum AgentIconKind: String {
-    case claude, codex, gemini, all
+    case claude, codex, gemini, antigravity, all
 
     init(_ agent: AgentID) {
         switch agent {
         case .claude: self = .claude
         case .codex: self = .codex
         case .gemini: self = .gemini
+        case .antigravity: self = .antigravity
         }
     }
 
@@ -27,6 +28,7 @@ enum AgentIconKind: String {
         case .claude: return (Color(red: 1.00, green: 0.63, blue: 0.47), Color(red: 0.84, green: 0.40, blue: 0.29))
         case .codex: return (Color(red: 0.30, green: 0.80, blue: 0.68), Color(red: 0.08, green: 0.49, blue: 0.45))
         case .gemini: return (Color(red: 0.47, green: 0.64, blue: 1.00), Color(red: 0.53, green: 0.36, blue: 0.94))
+        case .antigravity: return (Color(red: 0.40, green: 0.70, blue: 1.00), Color(red: 0.16, green: 0.42, blue: 0.90))
         case .all: return (Color(white: 0.62), Color(white: 0.42))
         }
     }
@@ -73,6 +75,16 @@ struct AgentGlyph: View {
                     .stroke(lineWidth: line * 0.9)
                     .frame(width: s * 0.40, height: s * 0.40)
                     .offset(x: s * 0.10)
+            case .antigravity:
+                // An arch with a crossbar, rising like a launch.
+                Path { p in
+                    p.move(to: CGPoint(x: s * 0.27, y: s * 0.72))
+                    p.addLine(to: CGPoint(x: s * 0.50, y: s * 0.26))
+                    p.addLine(to: CGPoint(x: s * 0.73, y: s * 0.72))
+                    p.move(to: CGPoint(x: s * 0.37, y: s * 0.54))
+                    p.addLine(to: CGPoint(x: s * 0.63, y: s * 0.54))
+                }
+                .stroke(style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
             case .all:
                 let t = s * 0.38
                 VStack(spacing: s * 0.12) {
@@ -211,12 +223,14 @@ enum InstalledAppIconStore {
         // OpenAI's desktop app reports com.openai.codex on current builds.
         .codex: ["com.openai.codex", "com.openai.chat"],
         .gemini: ["com.google.gemini", "com.google.GeminiMacOS", "com.google.Gemini"],
+        .antigravity: ["com.google.antigravity"],
     ]
 
     static let appNames: [AgentIconKind: [String]] = [
         .claude: ["Claude.app"],
         .codex: ["Codex.app", "ChatGPT.app"],
         .gemini: ["Gemini.app", "Google Gemini.app"],
+        .antigravity: ["Antigravity.app"],
     ]
 
     private static var cache: [AgentIconKind: NSImage?] = [:]
@@ -259,6 +273,7 @@ enum MonoGlyphStore {
         .claude: "ProviderIcon-claude",
         .codex: "ProviderIcon-codex",
         .gemini: "ProviderIcon-gemini",
+        .antigravity: "ProviderIcon-antigravity",
     ]
 
     /// Where the glyph comes from, for diagnostics.

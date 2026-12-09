@@ -86,6 +86,13 @@ if !skipQuota {
             printQuota(limits.quotaInfo())
         }
     }
+    if onlyAgents.contains(.antigravity) {
+        do {
+            printQuota(try await AntigravityQuotaClient.fetch())
+        } catch {
+            print("Antigravity：\(error.localizedDescription)")
+        }
+    }
     if onlyAgents.contains(.gemini) {
         // Only the install path is printed, never the client values.
         if let install = GeminiOAuthClientLocator.locateInstall() {

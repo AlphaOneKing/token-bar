@@ -41,7 +41,7 @@ struct AgentSwitcher: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(model.visibleAgents) { agent in
+            ForEach(model.switcherAgents) { agent in
                 tab(title: agent.shortName, kind: AgentIconKind(agent), tint: agent.tint,
                     usage: model.primaryUsedPercent(for: agent), target: .agent(agent))
             }
@@ -61,6 +61,7 @@ struct AgentSwitcher: View {
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 UsageHairline(fraction: usage.map { $0 / 100 }, tint: tint, onAccent: isOn)
             }
             .foregroundStyle(isOn ? Color.white : Color.secondary)
@@ -164,7 +165,7 @@ struct AgentQuotaRows: View {
                 if info.windows.isEmpty {
                     Text("接口没有返回额度数据").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    ForEach(compact ? Array(info.windows.prefix(2)) : info.windows) { window in
+                    ForEach(compact ? Array(info.windows.prefix(agent == .antigravity ? 4 : 2)) : info.windows) { window in
                         QuotaBar(window: window)
                     }
                 }

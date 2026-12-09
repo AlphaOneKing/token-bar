@@ -108,6 +108,7 @@ final class AppModel {
     private enum Keys {
         static let selection = "selection"
         static let enabledAgents = "enabledAgents"
+        static let knownAgents = "knownAgents"
         static let menuBarDisplay = "menuBarDisplay"
         static let includeCacheReads = "includeCacheReads"
         static let quotaInterval = "quotaIntervalMinutes"
@@ -120,10 +121,17 @@ final class AppModel {
     }
 
     private static func loadEnabledAgents() -> [AgentID] {
-        guard let raw = UserDefaults.standard.array(forKey: Keys.enabledAgents) as? [String] else {
+        let defaults = UserDefaults.standard
+        // Agents added in a newer version start enabled.
+        let known = Set((defaults.array(forKey: Keys.knownAgents) as? [String]) ?? ["claude", "codex", "gemini"])
+        defaults.set(AgentID.allCases.map(\.rawValue), forKey: Keys.knownAgents)
+        guard let raw = defaults.array(forKey: Keys.enabledAgents) as? [String] else {
             return AgentID.allCases
         }
-        let agents = raw.compactMap(AgentID.init(rawValue:))
+        var agents = raw.compactMap(AgentID.init(rawValue:))
+        for agent in AgentID.allCases where !known.contains(agent.rawValue) && !agents.contains(agent) {
+            agents.append(agent)
+        }
         return agents.isEmpty ? AgentID.allCases : agents
     }
 
@@ -136,6 +144,18 @@ final class AppModel {
 
     var visibleAgents: [AgentID] {
         AgentID.allCases.filter { enabledAgents.contains($0) }
+    }
+
+    /// The switcher has room for four agent tabs plus 全部. With more, Gemini
+    /// CLI is left out while it has neither quota nor token records (it comes
+    /// back once there is data, and stays in settings).
+    var switcherAgents: [AgentID] {
+        var agents = visibleAgents
+        if agents.count > 4, agents.contains(.gemini), selection != .agent(.gemini) {
+            let hasQuota: Bool = { if case .loaded? = quotas[.gemini] { return true }; return false }()
+            if !hasQuota, snapshot.usage(for: .gemini).isEmpty { agents.removeAll { $0 == .gemini } }
+        }
+        return agents
     }
 
     var selectedAgents: [AgentID] {
@@ -170,6 +190,9 @@ final class AppModel {
 
     /// Shown in place of the grid summary when the selection has no records.
     var emptyUsageText: String? {
+        if case .agent(let agent) = selection, !agent.hasLocalTokenLogs {
+            return "\(agent.displayName) 不提供本地 token 记录"
+        }
         guard snapshot.scannedAt != .distantPast, currentUsage.isEmpty else { return nil }
         switch selection {
         case .all: return "本机没有找到 token 记录"
@@ -305,6 +328,8 @@ final class AppModel {
                 info = try await CodexQuotaClient.fetch(credentials: credentials)
             case .gemini:
                 info = try await GeminiQuotaClient.fetch()
+            case .antigravity:
+                info = try await AntigravityQuotaClient.fetch()
             }
             quotas[agent] = .loaded(info)
         } catch {
@@ -356,6 +381,7 @@ extension AgentID {
         case .claude: return "asterisk"
         case .codex: return "terminal"
         case .gemini: return "sparkle"
+        case .antigravity: return "triangle"
         }
     }
 
@@ -364,6 +390,7 @@ extension AgentID {
         case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .codex: return Color(red: 0.30, green: 0.72, blue: 0.62)
         case .gemini: return Color(red: 0.45, green: 0.52, blue: 1.00)
+        case .antigravity: return Color(red: 0.26, green: 0.56, blue: 0.96)
         }
     }
 }

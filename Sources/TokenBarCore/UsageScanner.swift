@@ -38,6 +38,7 @@ public struct LogLocations: Sendable {
         case .claude: return claudeRoots
         case .codex: return codexRoots
         case .gemini: return geminiRoots
+        case .antigravity: return []
         }
     }
 
@@ -53,6 +54,8 @@ public struct LogLocations: Sendable {
             return (ext == "json" || ext == "jsonl")
                 && name.hasPrefix("session-")
                 && url.deletingLastPathComponent().lastPathComponent == "chats"
+        case .antigravity:
+            return false
         }
     }
 }
@@ -152,6 +155,8 @@ public actor UsageScanner {
             for record in GeminiLogParser.parse(data: data, sessionHint: hint, fallbackDate: fileDate, calendar: calendar) {
                 entry.add(record)
             }
+        case .antigravity:
+            break
         }
         return entry
     }

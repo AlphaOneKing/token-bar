@@ -5,6 +5,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable, Hash
     case claude
     case codex
     case gemini
+    case antigravity
 
     public var id: String { rawValue }
 
@@ -13,6 +14,7 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable, Hash
         case .claude: return "Claude Code"
         case .codex: return "Codex"
         case .gemini: return "Gemini CLI"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -21,7 +23,14 @@ public enum AgentID: String, CaseIterable, Codable, Sendable, Identifiable, Hash
         case .claude: return "Claude"
         case .codex: return "Codex"
         case .gemini: return "Gemini"
+        case .antigravity: return "Antigravity"
         }
+    }
+
+    /// Whether Token bar can read this agent's token history from disk.
+    /// Antigravity keeps none in a readable form.
+    public var hasLocalTokenLogs: Bool {
+        self != .antigravity
     }
 }
 
