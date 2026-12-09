@@ -248,6 +248,22 @@ public enum TokenFormat {
         return "\(max(1, m)) 分钟后重置"
     }
 
+    /// "$1,234", "$56.7", "$0.42"; "~" in front when estimated.
+    public static func usd(_ value: Double, estimated: Bool = false) -> String {
+        let prefix = estimated ? "~$" : "$"
+        let v = max(0, value)
+        if v >= 1000 {
+            let f = NumberFormatter()
+            f.numberStyle = .decimal
+            f.maximumFractionDigits = 0
+            f.locale = Locale(identifier: "en_US")
+            return prefix + (f.string(from: NSNumber(value: v.rounded())) ?? String(Int(v)))
+        }
+        if v >= 100 { return prefix + String(format: "%.0f", v) }
+        if v >= 10 { return prefix + String(format: "%.1f", v) }
+        return prefix + String(format: "%.2f", v)
+    }
+
     public static func breakdown(_ t: TokenCounts) -> String {
         var text = "输入 \(short(t.input)) · 输出 \(short(t.output)) · 缓存读 \(short(t.cacheRead)) · 缓存写 \(short(t.cacheWrite))"
         if t.unattributed > 0 { text += " · 账号记录 \(short(t.unattributed))" }

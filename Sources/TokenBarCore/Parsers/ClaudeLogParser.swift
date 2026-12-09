@@ -23,21 +23,34 @@ public enum ClaudeLogParser {
             let rawModel = (message["model"] as? String) ?? "unknown"
             if rawModel == "<synthetic>" { return }
 
+            let written = Num.int(usage["cache_creation_input_tokens"]) ?? 0
+            let creation = usage["cache_creation"] as? [String: Any]
+            let written1h = min(written, Num.int(creation?["ephemeral_1h_input_tokens"]) ?? 0)
             let counts = TokenCounts(
                 input: Num.int(usage["input_tokens"]) ?? 0,
                 output: Num.int(usage["output_tokens"]) ?? 0,
                 cacheRead: Num.int(usage["cache_read_input_tokens"]) ?? 0,
-                cacheWrite: Num.int(usage["cache_creation_input_tokens"]) ?? 0
+                cacheWrite: written,
+                cacheWrite1h: written1h
             )
             guard counts.total > 0 else { return }
 
+            // Requests priced differently from the model's base rate are
+            // filed under a variant of the model name (see PriceBook).
+            let rawKey = PriceVariant.key(
+                model: rawModel,
+                fast: (usage["speed"] as? String) == "fast",
+                usOnly: (usage["inference_geo"] as? String) == "us",
+                longPrompt: counts.input + counts.cacheRead + counts.cacheWrite > 100_000
+                    && PriceVariant.hasLongPromptTier(rawModel)
+            )
             // Share one string buffer per model name.
             let model: String
-            if let existing = models[rawModel] {
+            if let existing = models[rawKey] {
                 model = existing
             } else {
-                models[rawModel] = rawModel
-                model = rawModel
+                models[rawKey] = rawKey
+                model = rawKey
             }
 
             var key: UInt64?

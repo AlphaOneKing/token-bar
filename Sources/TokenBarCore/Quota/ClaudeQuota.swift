@@ -10,6 +10,18 @@ public struct ClaudeCredentials: Sendable {
     public var accessToken: String
     public var expiresAt: Date?
     public var subscriptionType: String?
+    /// e.g. "default_claude_max_5x".
+    public var rateLimitTier: String?
+
+    /// "Max 5x", "Max 20x", "Pro"…
+    public var planName: String? {
+        guard let type = subscriptionType else { return nil }
+        let tier = (rateLimitTier ?? "").lowercased()
+        let base = ClaudeQuotaClient.prettyPlan(type)
+        if tier.contains("20x") { return "\(base) 20x" }
+        if tier.contains("5x") { return "\(base) 5x" }
+        return base
+    }
 
     public var isExpired: Bool {
         guard let expiresAt else { return false }
@@ -24,7 +36,8 @@ public struct ClaudeCredentials: Sendable {
         return ClaudeCredentials(
             accessToken: token,
             expiresAt: Timestamp.parse(oauth["expiresAt"]),
-            subscriptionType: oauth["subscriptionType"] as? String
+            subscriptionType: oauth["subscriptionType"] as? String,
+            rateLimitTier: oauth["rateLimitTier"] as? String
         )
     }
 }
@@ -110,7 +123,7 @@ public enum ClaudeQuotaClient {
         }
         guard code == 200 else { throw QuotaError.http(code) }
         guard let json = HTTP.json(data) else { throw QuotaError.badResponse }
-        return parse(json: json, plan: credentials.subscriptionType)
+        return parse(json: json, plan: credentials.planName)
     }
 
     /// `utilization` is read as a percentage (0–100); every open-source client
@@ -132,7 +145,7 @@ public enum ClaudeQuotaClient {
            let utilization = Num.double(w["utilization"]) {
             windows.append(QuotaWindow(id: "seven_day", label: "每周", usedPercent: utilization, resetsAt: Timestamp.parse(w["resets_at"])))
         }
-        return QuotaInfo(agent: .claude, plan: plan.map(prettyPlan), windows: windows, fetchedAt: now,
+        return QuotaInfo(agent: .claude, plan: plan.map { $0.contains(" ") ? $0 : prettyPlan($0) }, windows: windows, fetchedAt: now,
                          resetCredits: parseResets(json["cedar_ember"]))
     }
 

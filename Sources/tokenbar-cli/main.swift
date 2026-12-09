@@ -64,6 +64,37 @@ for agent in AgentID.allCases where onlyAgents.contains(agent) {
     }
 }
 
+// API-price equivalent (official list prices; Codex account-only days estimated).
+do {
+    let book = PriceBook.defaults
+    let calendar = Calendar.current
+    let today = DayKey(Date(), calendar: calendar)
+    let weekStart = DayKey(calendar.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date(), calendar: calendar)
+    let monthStart = DayKey(calendar.dateInterval(of: .month, for: Date())?.start ?? Date(), calendar: calendar)
+    func money(_ c: CostSummary) -> String { String(format: "%@$%.2f", c.isEstimated ? "~" : "", c.usd) }
+    print("\n== 按 API 价折算 ==")
+    var all: [String: CostSummary] = [:]
+    for agent in AgentID.allCases where onlyAgents.contains(agent) && agent.hasLocalTokenLogs {
+        let usage = snapshot.usage(for: agent)
+        let rate = agent == .codex ? CostCalculator.blendedRate(localSnapshot.usage(for: .codex), book: book) : nil
+        let periods: [(String, ClosedRange<DayKey>?)] = [("今天", today...today), ("本周", weekStart...today), ("本月", monthStart...today), ("累计", nil)]
+        var line = "\(agent.displayName)："
+        for (name, range) in periods {
+            let c = CostCalculator.cost(usage, days: range, book: book, accountOnlyRate: rate)
+            all[name] = (all[name] ?? CostSummary()) + c
+            line += " \(name) \(money(c))"
+        }
+        let total = CostCalculator.cost(usage, book: book, accountOnlyRate: rate)
+        if total.isEstimated { line += String(format: "（其中估算 $%.2f）", total.estimatedUSD) }
+        if total.unpricedTokens > 0 { line += "（未定价 \(TokenFormat.short(total.unpricedTokens)) tokens）" }
+        print(line)
+        for (model, v) in total.byModel.sorted(by: { $0.value.usd > $1.value.usd }) {
+            print(String(format: "   %@  %@ tokens  $%.2f", model, TokenFormat.short(v.tokens), v.usd))
+        }
+    }
+    print("全部：" + ["今天", "本周", "本月", "累计"].map { "\($0) \(money(all[$0] ?? CostSummary()))" }.joined(separator: " "))
+}
+
 func printQuota(_ info: QuotaInfo) {
     let plan = info.plan.map { "（\($0)）" } ?? ""
     print("\(info.agent.displayName)\(plan)")

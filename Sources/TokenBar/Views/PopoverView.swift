@@ -216,19 +216,26 @@ struct StatTiles: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 8) {
-            tile("今天", model.todayTokens)
-            tile("本周", model.weekTokens)
-            tile("累计", model.allTimeTokens)
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                tile("今天", model.todayTokens, model.cost(.today))
+                tile("本周", model.weekTokens, model.cost(.week))
+                tile("累计", model.allTimeTokens, model.cost(.allTime))
+            }
+            if model.selectedAgents.contains(where: \.hasLocalTokenLogs) {
+                MonthlyCostRow(month: model.cost(.month),
+                               fees: model.selectedMonthlyFees.map { ($0.agent.shortName, $0.fee) })
+            }
         }
     }
 
-    private func tile(_ title: String, _ counts: TokenCounts) -> some View {
+    private func tile(_ title: String, _ counts: TokenCounts, _ cost: CostSummary) -> some View {
         VStack(spacing: 2) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(TokenFormat.short(model.displayTotal(counts)))
                 .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
                 .contentTransition(.numericText())
+            CostLine(cost: cost)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)

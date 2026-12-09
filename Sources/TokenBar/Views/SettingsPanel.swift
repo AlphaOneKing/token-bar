@@ -51,6 +51,8 @@ struct SettingsPanel: View {
             }
             .glassCard()
 
+            PriceSettings()
+
             Text("所有数据只在本机读取。额度来自各家未公开的接口，随时可能失效；失效时只影响额度，不影响 token 统计。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)

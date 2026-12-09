@@ -46,8 +46,12 @@ public struct TokenCounts: Codable, Sendable, Hashable {
     /// part of an account-level daily figure (Codex) that local logs do not
     /// cover. Counted in every total.
     public var unattributed: Int
+    /// The part of `cacheWrite` written with a 1-hour lifetime (Claude),
+    /// which is priced higher than the default 5 minutes.
+    public var cacheWrite1h: Int
 
-    public init(input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0, reasoning: Int = 0, unattributed: Int = 0) {
+    public init(input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0, reasoning: Int = 0, unattributed: Int = 0, cacheWrite1h: Int = 0) {
+        self.cacheWrite1h = cacheWrite1h
         self.input = input
         self.output = output
         self.cacheRead = cacheRead
@@ -72,7 +76,8 @@ public struct TokenCounts: Codable, Sendable, Hashable {
             cacheRead: lhs.cacheRead + rhs.cacheRead,
             cacheWrite: lhs.cacheWrite + rhs.cacheWrite,
             reasoning: lhs.reasoning + rhs.reasoning,
-            unattributed: lhs.unattributed + rhs.unattributed
+            unattributed: lhs.unattributed + rhs.unattributed,
+            cacheWrite1h: lhs.cacheWrite1h + rhs.cacheWrite1h
         )
     }
 

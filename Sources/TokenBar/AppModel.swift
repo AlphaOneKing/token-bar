@@ -85,6 +85,18 @@ final class AppModel {
         didSet { applyLaunchAtLogin(oldValue: oldValue) }
     }
 
+    /// API prices used for the cost estimates; edited in settings.
+    var priceBook: PriceBook = PriceStore.standard.load() {
+        didSet { PriceStore.standard.save(priceBook) }
+    }
+
+    /// Monthly fee per agent set in settings (USD); nil = from the detected plan.
+    var feeOverrides: [AgentID: Double] = AppModel.loadFeeOverrides() {
+        didSet {
+            UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: feeOverrides.map { ($0.key.rawValue, $0.value) }), forKey: Keys.feeOverrides)
+        }
+    }
+
     // MARK: UI state
 
     var heatmapMode: HeatmapMode = .daily
@@ -113,6 +125,7 @@ final class AppModel {
         static let selection = "selection"
         static let enabledAgents = "enabledAgents"
         static let knownAgents = "knownAgents"
+        static let feeOverrides = "subscriptionFees"
         static let menuBarDisplay = "menuBarDisplay"
         static let includeCacheReads = "includeCacheReads"
         static let quotaInterval = "quotaIntervalMinutes"
@@ -137,6 +150,13 @@ final class AppModel {
             agents.append(agent)
         }
         return agents.isEmpty ? AgentID.allCases : agents
+    }
+
+    private static func loadFeeOverrides() -> [AgentID: Double] {
+        let raw = UserDefaults.standard.dictionary(forKey: Keys.feeOverrides) as? [String: Double] ?? [:]
+        var out: [AgentID: Double] = [:]
+        for (key, value) in raw { if let agent = AgentID(rawValue: key) { out[agent] = value } }
+        return out
     }
 
     private static func loadQuotaInterval() -> Int {
@@ -203,6 +223,47 @@ final class AppModel {
     func remainingPercent(for agent: AgentID) -> Double? {
         guard case .loaded(let info)? = quotas[agent] else { return nil }
         return info.windows.map(\.remainingPercent).min()
+    }
+
+    // MARK: API-price equivalent
+
+    enum CostPeriod { case today, week, month, allTime }
+
+    func dayRange(_ period: CostPeriod) -> ClosedRange<DayKey>? {
+        let calendar = Calendar.current
+        let now = Date()
+        let today = DayKey(now, calendar: calendar)
+        switch period {
+        case .today: return today...today
+        case .week: return DayKey(calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now, calendar: calendar)...today
+        case .month: return DayKey(calendar.dateInterval(of: .month, for: now)?.start ?? now, calendar: calendar)...today
+        case .allTime: return nil
+        }
+    }
+
+    /// The selection's usage priced at API list prices. Codex days known
+    /// only as account totals are estimated from recent local detail.
+    func cost(_ period: CostPeriod) -> CostSummary {
+        let range = dayRange(period)
+        return selectedAgents.filter(\.hasLocalTokenLogs).reduce(CostSummary()) { sum, agent in
+            let rate = agent == .codex ? CostCalculator.blendedRate(localSnapshot.usage(for: .codex), book: priceBook) : nil
+            return sum + CostCalculator.cost(snapshot.usage(for: agent), days: range, book: priceBook, accountOnlyRate: rate)
+        }
+    }
+
+    func detectedPlan(for agent: AgentID) -> String? {
+        if case .loaded(let info)? = quotas[agent] { return info.plan }
+        return nil
+    }
+
+    /// The monthly fee used for the comparison: the user's figure, or the
+    /// list price of the detected plan.
+    func monthlyFee(for agent: AgentID) -> Double? {
+        feeOverrides[agent] ?? SubscriptionFees.defaultFee(agent: agent, plan: detectedPlan(for: agent))
+    }
+
+    var selectedMonthlyFees: [(agent: AgentID, fee: Double)] {
+        selectedAgents.filter(\.hasLocalTokenLogs).compactMap { agent in monthlyFee(for: agent).map { (agent, $0) } }
     }
 
     /// The first window (5-hour where there is one) of an agent's quota.

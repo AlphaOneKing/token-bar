@@ -141,7 +141,10 @@ public enum CodexLogParser {
                 reasoning: max(0, reasoning)
             )
             guard counts.total > 0 else { return }
-            records.append(UsageRecord(day: bucketer.key(for: date ?? fallbackDate), model: model, tokens: counts, dedupeKey: nil))
+            // gpt-5.5 bills requests with more than 272K input tokens at a
+            // higher rate; they are filed under a long-prompt variant.
+            let key = PriceVariant.key(model: model, longPrompt: input > 272_000 && PriceVariant.hasLongPromptTier(model))
+            records.append(UsageRecord(day: bucketer.key(for: date ?? fallbackDate), model: key, tokens: counts, dedupeKey: nil))
         }
         return Result(records: records, latestRateLimits: latest)
     }
