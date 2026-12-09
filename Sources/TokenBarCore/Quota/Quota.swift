@@ -35,6 +35,29 @@ public struct QuotaWindow: Sendable, Hashable, Identifiable {
     }
 }
 
+/// A usage-limit reset the account holds ("重置卡"), e.g. a Codex full
+/// reset or a Claude Code Fable reset. Token bar only reads these.
+public struct ResetCredit: Sendable, Hashable {
+    public enum Kind: String, Sendable {
+        /// Clears the 5-hour and weekly limits.
+        case full
+        /// Claude Code: gives back only what Fable used this week.
+        case fable
+    }
+
+    public var kind: Kind
+    public var count: Int
+    public var expiresAt: Date?
+    public var title: String?
+
+    public init(kind: Kind, count: Int, expiresAt: Date?, title: String? = nil) {
+        self.kind = kind
+        self.count = count
+        self.expiresAt = expiresAt
+        self.title = title
+    }
+}
+
 public struct QuotaInfo: Sendable {
     public var agent: AgentID
     public var plan: String?
@@ -42,13 +65,26 @@ public struct QuotaInfo: Sendable {
     public var fetchedAt: Date
     /// Shown under the bars, e.g. when the numbers come from a local log.
     public var sourceNote: String?
+    /// Resets the account holds. nil: the server said nothing about resets;
+    /// empty: it says the account has none.
+    public var resetCredits: [ResetCredit]?
 
-    public init(agent: AgentID, plan: String?, windows: [QuotaWindow], fetchedAt: Date, sourceNote: String? = nil) {
+    public init(agent: AgentID, plan: String?, windows: [QuotaWindow], fetchedAt: Date, sourceNote: String? = nil, resetCredits: [ResetCredit]? = nil) {
         self.agent = agent
         self.plan = plan
         self.windows = windows
         self.fetchedAt = fetchedAt
         self.sourceNote = sourceNote
+        self.resetCredits = resetCredits
+    }
+
+    public func resetCount(_ kind: ResetCredit.Kind? = nil) -> Int {
+        (resetCredits ?? []).filter { kind == nil || $0.kind == kind }.reduce(0) { $0 + $1.count }
+    }
+
+    /// The earliest expiry among resets that are left.
+    public var earliestResetExpiry: Date? {
+        (resetCredits ?? []).filter { $0.count > 0 }.compactMap(\.expiresAt).min()
     }
 }
 

@@ -54,6 +54,14 @@ func printQuota(_ info: QuotaInfo) {
     for window in info.windows {
         print("   \(window.label)：已用 \(Int(window.usedPercent.rounded()))%  \(TokenFormat.resetText(window.resetsAt))")
     }
+    if let credits = info.resetCredits {
+        let f = DateFormatter()
+        f.dateFormat = "M月d日"
+        print("   重置卡：完整 \(info.resetCount(.full))，Fable \(info.resetCount(.fable))")
+        for credit in credits where credit.count > 0 {
+            print("     \(credit.title ?? credit.kind.rawValue) ×\(credit.count)  \(credit.expiresAt.map { f.string(from: $0) + " 到期" } ?? "")")
+        }
+    }
     if let note = info.sourceNote { print("   \(note)") }
 }
 

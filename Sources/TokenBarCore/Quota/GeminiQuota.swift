@@ -84,23 +84,10 @@ public enum GeminiOAuthClientLocator {
         return candidates
     }
 
-    /// `command -v gemini` in the user's login shell, with a short timeout.
+    /// `command -v gemini` in the user's login shell.
     static func loginShellLookup() -> String? {
-        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: FileManager.default.isExecutableFile(atPath: shell) ? shell : "/bin/zsh")
-        process.arguments = ["-lc", "command -v gemini"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let deadline = Date().addingTimeInterval(3)
-        while process.isRunning, Date() < deadline { usleep(20_000) }
-        if process.isRunning { process.terminate(); return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let path = String(decoding: data, as: UTF8.self)
-            .split(whereSeparator: \.isNewline).last.map(String.init)?
+        guard let output = LoginShell.run("command -v gemini") else { return nil }
+        let path = output.split(whereSeparator: \.isNewline).last.map(String.init)?
             .trimmingCharacters(in: .whitespaces)
         guard let path, path.hasPrefix("/") else { return nil }
         return path

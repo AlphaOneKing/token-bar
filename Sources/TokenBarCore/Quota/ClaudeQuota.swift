@@ -69,10 +69,29 @@ public enum Keychain {
 }
 #endif
 
+/// The installed Claude Code version, for the User-Agent of the usage read.
+public enum ClaudeCodeVersion {
+    static let fallback = "2.1.311"
+
+    public static let current: String = {
+        if let output = LoginShell.run("claude --version", timeout: 5),
+           let match = output.range(of: #"\d+\.\d+\.\d+"#, options: .regularExpression) {
+            return String(output[match])
+        }
+        return fallback
+    }()
+
+    public static var userAgent: String { "claude-cli/\(current) (external, cli)" }
+}
+
 /// Reads Claude subscription limits from the endpoint Claude Code's `/usage`
 /// screen uses. It is not a public API and can change without notice.
 public enum ClaudeQuotaClient {
-    static let url = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+    /// `cedar_ember=1` adds the reset grants ("cedar_ember") to the answer.
+    /// The server only lists them for Claude Code's own client, so the
+    /// request carries Claude Code's User-Agent. This is a read; using a
+    /// reset is a separate POST that Token bar never sends.
+    static let url = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!
 
     public static func fetch(credentials: ClaudeCredentials, session: URLSession = .shared) async throws -> QuotaInfo {
         if credentials.isExpired {
@@ -83,7 +102,7 @@ public enum ClaudeQuotaClient {
         request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(HTTP.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(ClaudeCodeVersion.userAgent, forHTTPHeaderField: "User-Agent")
 
         let (data, code) = try await HTTP.send(request, session: session)
         if code == 401 || code == 403 {
@@ -113,7 +132,29 @@ public enum ClaudeQuotaClient {
            let utilization = Num.double(w["utilization"]) {
             windows.append(QuotaWindow(id: "seven_day", label: "每周", usedPercent: utilization, resetsAt: Timestamp.parse(w["resets_at"])))
         }
-        return QuotaInfo(agent: .claude, plan: plan.map(prettyPlan), windows: windows, fetchedAt: now)
+        return QuotaInfo(agent: .claude, plan: plan.map(prettyPlan), windows: windows, fetchedAt: now,
+                         resetCredits: parseResets(json["cedar_ember"]))
+    }
+
+    /// `cedar_ember`: `{eligible, ineligible_reason, grants: [{label,
+    /// resets_total, resets_left, ends_at, type, gives_back_weekly, ...}]}`.
+    /// A grant with `gives_back_weekly` is a Fable reset; the others clear
+    /// the limits. nil when the block is missing or the account is not
+    /// eligible.
+    static func parseResets(_ value: Any?) -> [ResetCredit]? {
+        guard let block = value as? [String: Any], (block["eligible"] as? Bool) == true else { return nil }
+        var credits: [ResetCredit] = []
+        for case let grant as [String: Any] in (block["grants"] as? [Any]) ?? [] {
+            guard let left = Num.int(grant["resets_left"]), left > 0 else { continue }
+            if let ends = Timestamp.parse(grant["ends_at"]), ends < Date() { continue }
+            credits.append(ResetCredit(
+                kind: (grant["gives_back_weekly"] as? Bool) == true ? .fable : .full,
+                count: left,
+                expiresAt: Timestamp.parse(grant["ends_at"]),
+                title: grant["label"] as? String
+            ))
+        }
+        return credits
     }
 
     static func prettyPlan(_ raw: String) -> String {

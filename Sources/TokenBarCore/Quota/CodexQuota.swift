@@ -32,11 +32,28 @@ public struct CodexCredentials: Sendable {
 /// Codex wrote into its own logs.
 public enum CodexQuotaClient {
     static let url = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
+    /// Read-only list of reset credits. Redeeming one is a different
+    /// endpoint (`.../consume`) that Token bar never calls.
+    static let resetCreditsURL = URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!
 
     public static func fetch(credentials: CodexCredentials, session: URLSession = .shared) async throws -> QuotaInfo {
         if credentials.isExpired {
             throw QuotaError.expired("Codex 的登录令牌已过期，运行一次 codex 就会自动续期")
         }
+        let json = try await get(url, credentials: credentials, session: session)
+        var info = parse(json: json)
+        if info.windows.isEmpty { throw QuotaError.badResponse }
+        // Titles and expiry dates come from a second read, made only when
+        // the summary says there is something to show.
+        if info.resetCount() > 0,
+           let details = try? await get(resetCreditsURL, credentials: credentials, session: session),
+           let credits = parseResetCredits(details) {
+            info.resetCredits = credits
+        }
+        return info
+    }
+
+    static func get(_ url: URL, credentials: CodexCredentials, session: URLSession) async throws -> [String: Any] {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
@@ -52,9 +69,22 @@ public enum CodexQuotaClient {
         }
         guard code == 200 else { throw QuotaError.http(code) }
         guard let json = HTTP.json(data) else { throw QuotaError.badResponse }
-        let info = parse(json: json)
-        if info.windows.isEmpty { throw QuotaError.badResponse }
-        return info
+        return json
+    }
+
+    /// `/wham/rate-limit-reset-credits`: `{available_count, credits: [{status,
+    /// reset_type, expires_at, title, ...}]}`. Only credits with status
+    /// "available" count. nil when the answer has no credit list.
+    public static func parseResetCredits(_ json: [String: Any], now: Date = Date()) -> [ResetCredit]? {
+        guard let list = json["credits"] as? [Any] else { return nil }
+        var credits: [ResetCredit] = []
+        for case let credit as [String: Any] in list {
+            guard ((credit["status"] as? String) ?? "available") == "available" else { continue }
+            let expires = Timestamp.parse(credit["expires_at"])
+            if let expires, expires < now { continue }
+            credits.append(ResetCredit(kind: .full, count: 1, expiresAt: expires, title: credit["title"] as? String))
+        }
+        return credits
     }
 
     public static func parse(json: [String: Any], now: Date = Date()) -> QuotaInfo {
@@ -77,6 +107,12 @@ public enum CodexQuotaClient {
             windows.append(QuotaWindow(id: spec.id, label: QuotaWindow.label(minutes: minutes), usedPercent: used, resetsAt: resets))
         }
         let plan = (json["plan_type"] as? String)?.capitalized
-        return QuotaInfo(agent: .codex, plan: plan, windows: windows, fetchedAt: now)
+        // Summary only: a count without titles or dates.
+        var resets: [ResetCredit]?
+        if let summary = json["rate_limit_reset_credits"] as? [String: Any],
+           let available = Num.int(summary["available_count"]) {
+            resets = available > 0 ? [ResetCredit(kind: .full, count: available, expiresAt: nil)] : []
+        }
+        return QuotaInfo(agent: .codex, plan: plan, windows: windows, fetchedAt: now, resetCredits: resets)
     }
 }

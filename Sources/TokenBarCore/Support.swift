@@ -252,3 +252,25 @@ public enum TokenFormat {
         "输入 \(short(t.input)) · 输出 \(short(t.output)) · 缓存读 \(short(t.cacheRead)) · 缓存写 \(short(t.cacheWrite))"
     }
 }
+
+/// Runs a command in the user's login shell, so that tools installed with
+/// Homebrew, npm, fnm, volta or nvm are found (a GUI app does not get the
+/// shell's PATH). Returns standard output, or nil on failure or timeout.
+public enum LoginShell {
+    public static func run(_ command: String, timeout: TimeInterval = 3) -> String? {
+        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: FileManager.default.isExecutableFile(atPath: shell) ? shell : "/bin/zsh")
+        process.arguments = ["-lc", command]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning, Date() < deadline { usleep(20_000) }
+        if process.isRunning { process.terminate(); return nil }
+        guard process.terminationStatus == 0 else { return nil }
+        return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+}

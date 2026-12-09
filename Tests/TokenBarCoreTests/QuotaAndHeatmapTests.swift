@@ -137,3 +137,59 @@ extension GeminiOAuthClientLocatorTests {
         #expect(message.contains("free-tier: UNSUPPORTED_CLIENT"))
     }
 }
+
+struct ResetCreditTests {
+    func json(_ s: String) -> [String: Any] {
+        (try! JSONSerialization.jsonObject(with: Data(s.utf8))) as! [String: Any]
+    }
+
+    @Test func claudeGrantsSplitIntoFullAndFable() {
+        let body = json(#"""
+        {"five_hour":{"utilization":7,"resets_at":"2026-12-09T05:00:00Z"},
+         "cedar_ember":{"eligible":true,"ineligible_reason":null,"grants":[
+          {"id":"a","label":"Used up","resets_total":1,"resets_left":0,"ends_at":"2099-12-10T22:00:00+00:00","type":"full","gives_back_weekly":false},
+          {"id":"b","label":"Free limit reset","resets_total":1,"resets_left":1,"ends_at":"2099-12-16T04:59:00+00:00","type":"full","gives_back_weekly":false},
+          {"id":"c","label":"Fable","resets_total":2,"resets_left":2,"ends_at":"2099-03-09T07:59:00+00:00","type":"full","gives_back_weekly":true},
+          {"id":"d","label":"Expired","resets_total":1,"resets_left":1,"ends_at":"2001-01-01T00:00:00Z","gives_back_weekly":false},
+          {"id":"e","label":"No count"}
+         ]}}
+        """#)
+        let info = ClaudeQuotaClient.parse(json: body, plan: "max")
+        #expect(info.resetCount(.full) == 1)
+        #expect(info.resetCount(.fable) == 2)
+        #expect(info.resetCredits?.first(where: { $0.kind == .full })?.title == "Free limit reset")
+        #expect(info.earliestResetExpiry == Timestamp.parse("2099-03-09T07:59:00+00:00"))
+    }
+
+    @Test func claudeIneligibleOrMissingShowsNothing() {
+        let ineligible = json(#"{"cedar_ember":{"eligible":false,"ineligible_reason":"surface"}}"#)
+        #expect(ClaudeQuotaClient.parse(json: ineligible, plan: nil).resetCredits == nil)
+        #expect(ClaudeQuotaClient.parse(json: [:], plan: nil).resetCredits == nil)
+        let none = json(#"{"cedar_ember":{"eligible":true,"grants":[]}}"#)
+        #expect(ClaudeQuotaClient.parse(json: none, plan: nil).resetCredits == [])
+    }
+
+    @Test func codexSummaryAndDetails() {
+        let usage = json(#"{"rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":18000}},"rate_limit_reset_credits":{"available_count":2,"applicable_available_count":0}}"#)
+        let info = CodexQuotaClient.parse(json: usage)
+        #expect(info.resetCount() == 2)
+        #expect(info.earliestResetExpiry == nil)
+
+        let noneSummary = json(#"{"rate_limit":{},"rate_limit_reset_credits":{"available_count":0}}"#)
+        #expect(CodexQuotaClient.parse(json: noneSummary).resetCredits == [])
+        #expect(CodexQuotaClient.parse(json: [:]).resetCredits == nil)
+
+        let details = json(#"""
+        {"available_count":2,"credits":[
+          {"id":"x","reset_type":"codex_rate_limits","status":"available","granted_at":"2026-01-02T08:30:00.000000Z","expires_at":"2099-12-12T08:30:00.000000Z","title":"Full reset (Weekly + 5 hr)"},
+          {"id":"y","status":"redeemed","expires_at":"2099-12-20T00:00:00Z","title":"Used"},
+          {"id":"z","status":"available","expires_at":"2099-12-26T09:00:00.000000Z","title":"Full reset (Weekly + 5 hr)"}
+        ]}
+        """#)
+        let credits = CodexQuotaClient.parseResetCredits(details)
+        #expect(credits?.count == 2)
+        #expect(credits?.first?.title == "Full reset (Weekly + 5 hr)")
+        #expect(credits?.compactMap(\.expiresAt).min() == Timestamp.parse("2099-12-12T08:30:00.000000Z"))
+        #expect(CodexQuotaClient.parseResetCredits(["available_count": 0]) == nil)
+    }
+}
