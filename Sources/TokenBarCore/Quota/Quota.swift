@@ -46,15 +46,22 @@ public struct ResetCredit: Sendable, Hashable {
     }
 
     public var kind: Kind
+    /// Resets left on this card; 0 for a card that has been used up.
     public var count: Int
     public var expiresAt: Date?
     public var title: String?
+    /// The vendor's own description, shown in the tooltip.
+    public var detail: String?
+    /// Which limits it clears, e.g. ["five_hour", "seven_day"] (Claude).
+    public var clears: [String]
 
-    public init(kind: Kind, count: Int, expiresAt: Date?, title: String? = nil) {
+    public init(kind: Kind, count: Int, expiresAt: Date?, title: String? = nil, detail: String? = nil, clears: [String] = []) {
         self.kind = kind
         self.count = count
         self.expiresAt = expiresAt
         self.title = title
+        self.detail = detail
+        self.clears = clears
     }
 }
 

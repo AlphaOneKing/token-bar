@@ -110,7 +110,9 @@ struct ResetCreditTests {
         let info = ClaudeQuotaClient.parse(json: body, plan: "max")
         #expect(info.resetCount(.full) == 1)
         #expect(info.resetCount(.fable) == 2)
-        #expect(info.resetCredits?.first(where: { $0.kind == .full })?.title == "Free limit reset")
+        #expect(info.resetCredits?.first(where: { $0.kind == .full && $0.count > 0 })?.title == "Free limit reset")
+        // Used-up grants are kept (count 0) so the popover can show the kind as 已用完; expired ones are not.
+        #expect(info.resetCredits?.map(\.title) == ["Used up", "Free limit reset", "Fable"])
         #expect(info.earliestResetExpiry == Timestamp.parse("2099-03-09T07:59:00+00:00"))
     }
 

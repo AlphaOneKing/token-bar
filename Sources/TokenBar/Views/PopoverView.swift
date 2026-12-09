@@ -141,11 +141,6 @@ struct AgentQuotaRows: View {
                 HStack(spacing: 5) {
                     AgentIcon(agent, size: 12)
                     Text(agent.shortName)
-                    if case .loaded(let info)? = model.quotas[agent], info.resetCount() > 0 {
-                        Text("↺\(info.resetCount())")
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .help("还有 \(info.resetCount()) 张重置卡")
-                    }
                 }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(agent.tint)
@@ -169,57 +164,16 @@ struct AgentQuotaRows: View {
                         QuotaBar(window: window)
                     }
                 }
-                if !compact, info.resetCredits != nil {
-                    ResetCreditsRow(info: info, tint: agent.tint)
+                if compact {
+                    ResetCardsChip(info: info, tint: agent.tint)
+                } else {
+                    ResetCardsSection(info: info, tint: agent.tint)
                 }
                 if let note = info.sourceNote {
                     Text(note).font(.caption2).foregroundStyle(.tertiary)
                 }
             }
         }
-    }
-}
-
-/// "重置卡  完整 1 · Fable 0 · 最早 12月16日 到期". Read-only.
-struct ResetCreditsRow: View {
-    let info: QuotaInfo
-    let tint: Color
-
-    var text: String {
-        var parts: [String] = []
-        if info.agent == .claude {
-            parts.append("完整 \(info.resetCount(.full))")
-            parts.append("Fable \(info.resetCount(.fable))")
-        } else {
-            parts.append("\(info.resetCount()) 张")
-        }
-        if let expiry = info.earliestResetExpiry {
-            let many = info.resetCredits.map { $0.filter { $0.count > 0 }.count > 1 } ?? false
-            parts.append("\(many ? "最早 " : "")\(expiry.formatted(.dateTime.month(.defaultDigits).day()))到期")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    var tooltip: String {
-        (info.resetCredits ?? []).filter { $0.count > 0 }.map { credit in
-            let date = credit.expiresAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "未知"
-            return "\(credit.title ?? (credit.kind == .fable ? "Fable 重置" : "完整重置")) ×\(credit.count)，\(date) 到期"
-        }.joined(separator: "\n")
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(tint)
-            Text("重置卡").font(.caption.weight(.medium))
-            Text(text)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .help(tooltip)
     }
 }
 

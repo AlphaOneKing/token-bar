@@ -82,7 +82,8 @@ public enum CodexQuotaClient {
             guard ((credit["status"] as? String) ?? "available") == "available" else { continue }
             let expires = Timestamp.parse(credit["expires_at"])
             if let expires, expires < now { continue }
-            credits.append(ResetCredit(kind: .full, count: 1, expiresAt: expires, title: credit["title"] as? String))
+            credits.append(ResetCredit(kind: .full, count: 1, expiresAt: expires, title: credit["title"] as? String,
+                                       detail: credit["description"] as? String, clears: ["five_hour", "seven_day"]))
         }
         return credits
     }
@@ -111,7 +112,7 @@ public enum CodexQuotaClient {
         var resets: [ResetCredit]?
         if let summary = json["rate_limit_reset_credits"] as? [String: Any],
            let available = Num.int(summary["available_count"]) {
-            resets = available > 0 ? [ResetCredit(kind: .full, count: available, expiresAt: nil)] : []
+            resets = available > 0 ? [ResetCredit(kind: .full, count: available, expiresAt: nil, clears: ["five_hour", "seven_day"])] : []
         }
         return QuotaInfo(agent: .codex, plan: plan, windows: windows, fetchedAt: now, resetCredits: resets)
     }

@@ -139,19 +139,20 @@ public enum ClaudeQuotaClient {
     /// `cedar_ember`: `{eligible, ineligible_reason, grants: [{label,
     /// resets_total, resets_left, ends_at, type, gives_back_weekly, ...}]}`.
     /// A grant with `gives_back_weekly` is a Fable reset; the others clear
-    /// the limits. nil when the block is missing or the account is not
-    /// eligible.
+    /// the limits. Used-up grants are kept with a count of 0. nil when the
+    /// block is missing or the account is not eligible.
     static func parseResets(_ value: Any?) -> [ResetCredit]? {
         guard let block = value as? [String: Any], (block["eligible"] as? Bool) == true else { return nil }
         var credits: [ResetCredit] = []
         for case let grant as [String: Any] in (block["grants"] as? [Any]) ?? [] {
-            guard let left = Num.int(grant["resets_left"]), left > 0 else { continue }
+            guard let left = Num.int(grant["resets_left"]), left >= 0 else { continue }
             if let ends = Timestamp.parse(grant["ends_at"]), ends < Date() { continue }
             credits.append(ResetCredit(
                 kind: (grant["gives_back_weekly"] as? Bool) == true ? .fable : .full,
                 count: left,
                 expiresAt: Timestamp.parse(grant["ends_at"]),
-                title: grant["label"] as? String
+                title: grant["label"] as? String,
+                clears: (grant["clears"] as? [String]) ?? []
             ))
         }
         return credits
