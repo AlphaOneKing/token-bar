@@ -48,7 +48,7 @@ struct MonthlyCostRow: View {
         var lines = ["本月各模型："] + CostText.breakdown(month)
         if month.isEstimated { lines.append(CostText.estimateNote) }
         if !fees.isEmpty {
-            lines.append("订阅：" + fees.map { "\($0.0) $\(Int($0.1))/月" }.joined(separator: "，"))
+            lines.append("订阅：" + fees.map { "\($0.0) $\($0.1.rounded() == $0.1 ? String(Int($0.1)) : String(format: "%.2f", $0.1))/月" }.joined(separator: "，"))
         } else {
             lines.append("没有识别到订阅方案，可在设置里填写月费")
         }

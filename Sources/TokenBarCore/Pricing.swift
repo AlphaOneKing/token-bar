@@ -248,6 +248,15 @@ public enum CostCalculator {
 public enum SubscriptionFees {
     /// claude.com/pricing and chatgpt.com/pricing, December 2026.
     public static func defaultFee(agent: AgentID, plan: String?) -> Double? {
+        if agent == .antigravity {
+            // Google AI plans (gemini.google subscriptions page, December 2026).
+            // Antigravity reports "Pro" for Google AI Pro; with no plan read
+            // yet, AI Pro is assumed.
+            let p = (plan ?? "pro").lowercased()
+            if p.contains("ultra") { return p.contains("20x") ? 199.99 : 99.99 }
+            if p.contains("plus") { return 4.99 }
+            return 19.99
+        }
         guard let plan = plan?.lowercased() else { return nil }
         switch agent {
         case .claude:
