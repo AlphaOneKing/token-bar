@@ -100,3 +100,7 @@ Scripts/build-app.sh    打包成 .app
 ```
 
 加一家新的 agent：在 `AgentID` 里加一个 case，写一个解析器，在 `LogLocations` 里加日志目录，再写一个额度客户端。
+
+## 第三方说明
+
+Antigravity 本地数据的读取方式参考了 [CodexBar](https://github.com/steipete/CodexBar)（MIT 许可），许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
