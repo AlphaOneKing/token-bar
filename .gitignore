@@ -5,3 +5,11 @@ build/
 xcuserdata/
 DerivedData/
 .DS_Store
+
+# Local previews and caches
+*.png
+!Resources/**/*.png
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
