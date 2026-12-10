@@ -79,10 +79,28 @@ final class AppModel {
 
     var quotaIntervalMinutes: Int = AppModel.loadQuotaInterval() {
         didSet {
+            let clamped = QuotaInterval.clamp(quotaIntervalMinutes)
+            if clamped != quotaIntervalMinutes { quotaIntervalMinutes = clamped; return }
             UserDefaults.standard.set(quotaIntervalMinutes, forKey: Keys.quotaInterval)
-            startTimers()
+            if quotaIntervalMinutes != oldValue { startTimers() }
         }
     }
+
+    /// 0 = solid … 1 = clear.
+    var glassTransparency: Double = (UserDefaults.standard.object(forKey: "glassTransparency") as? Double) ?? GlassTransparency.defaultValue {
+        didSet { UserDefaults.standard.set(glassTransparency, forKey: "glassTransparency") }
+    }
+
+    var appearance: AppAppearance = AppAppearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system {
+        didSet {
+            UserDefaults.standard.set(appearance.rawValue, forKey: "appearance")
+            appearance.apply()
+        }
+    }
+
+    /// Quota refreshes paused after HTTP 429, per agent.
+    @ObservationIgnored private var backoffUntil: [AgentID: Date] = [:]
+    @ObservationIgnored private var lastBackoff: [AgentID: TimeInterval] = [:]
 
     var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled) {
         didSet { applyLaunchAtLogin(oldValue: oldValue) }
@@ -150,6 +168,7 @@ final class AppModel {
 
     init() {
         hover.model = self
+        appearance.apply()
         fixSelection()
         startTimers()
         refreshNow()
@@ -178,8 +197,7 @@ final class AppModel {
     }
 
     private static func loadQuotaInterval() -> Int {
-        let value = UserDefaults.standard.integer(forKey: Keys.quotaInterval)
-        return [2, 5, 15].contains(value) ? value : 5
+        QuotaInterval.clamp(UserDefaults.standard.integer(forKey: Keys.quotaInterval))
     }
 
     // MARK: Derived values
@@ -437,6 +455,7 @@ final class AppModel {
 
     private func refreshQuota(_ agent: AgentID) async {
         guard !quotaInFlight.contains(agent) else { return }
+        if let until = backoffUntil[agent], until > Date() { return }
         quotaInFlight.insert(agent)
         defer { quotaInFlight.remove(agent) }
 
@@ -459,7 +478,14 @@ final class AppModel {
                 info = try await AntigravityQuotaClient.fetch()
             }
             quotas[agent] = .loaded(info)
+            lastBackoff[agent] = nil
+            backoffUntil[agent] = nil
         } catch {
+            if let quotaError = error as? QuotaError, case .http(429) = quotaError {
+                let wait = QuotaInterval.backoff(intervalMinutes: quotaIntervalMinutes, previous: lastBackoff[agent])
+                lastBackoff[agent] = wait
+                backoffUntil[agent] = Date().addingTimeInterval(wait)
+            }
             if agent == .claude, let quotaError = error as? QuotaError, case .expired = quotaError {
                 claudeCredentials = nil
             }
@@ -528,6 +554,29 @@ extension AgentID {
         case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .codex: return Color(red: 0.30, green: 0.72, blue: 0.62)
         case .antigravity: return Color(red: 0.26, green: 0.56, blue: 0.96)
+        }
+    }
+}
+
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    /// Applies to every window of the app (popover and hover panel).
+    @MainActor func apply() {
+        switch self {
+        case .system: NSApp?.appearance = nil
+        case .light: NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp?.appearance = NSAppearance(named: .darkAqua)
         }
     }
 }

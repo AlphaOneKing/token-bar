@@ -33,7 +33,7 @@ extension View {
     func glassCard(cornerRadius: CGFloat = 16) -> some View {
         padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+            .tbGlass(in: .rect(cornerRadius: cornerRadius))
     }
 }
 
@@ -246,7 +246,7 @@ struct StatTiles: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .tbGlass(in: .rect(cornerRadius: 14))
         .help(TokenFormat.breakdown(counts))
     }
 }
@@ -286,5 +286,30 @@ struct FooterBar: View {
             .buttonStyle(.glass)
             .help("退出 Token bar")
         }
+    }
+}
+
+/// Liquid Glass whose see-through level follows the 玻璃透明度 setting:
+/// clear glass at the high end, regular glass in the middle, and a
+/// window-coloured backing that makes it more opaque at the low end.
+struct AdjustableGlass<S: Shape>: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let shape: S
+    var tint: Color? = nil
+
+    func body(content: Content) -> some View {
+        let t = model.glassTransparency
+        let base: Glass = GlassTransparency.usesClearGlass(t) ? .clear : .regular
+        content
+            .background {
+                shape.fill(Color(nsColor: .windowBackgroundColor).opacity(GlassTransparency.backingOpacity(t)))
+            }
+            .glassEffect(tint.map { base.tint($0) } ?? base, in: shape)
+    }
+}
+
+extension View {
+    func tbGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+        modifier(AdjustableGlass(shape: shape, tint: tint))
     }
 }

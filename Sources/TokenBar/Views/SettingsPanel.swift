@@ -37,11 +37,8 @@ struct SettingsPanel: View {
                         Text(option.title).tag(option)
                     }
                 }
-                Picker("额度刷新间隔", selection: $settings.quotaIntervalMinutes) {
-                    Text("2 分钟").tag(2)
-                    Text("5 分钟").tag(5)
-                    Text("15 分钟").tag(15)
-                }
+                IntervalSetting()
+                AppearanceSettings()
                 Toggle("悬停显示详情", isOn: $settings.hoverDetailsEnabled)
                     .help("鼠标停在热力图、额度、小计或工具标签上时，在旁边显示详细信息")
                 Toggle("token 数包含缓存读取", isOn: $settings.includeCacheReads)
@@ -60,5 +57,74 @@ struct SettingsPanel: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// 额度刷新间隔: presets plus 自定义… with a minute stepper on the same row.
+struct IntervalSetting: View {
+    @Environment(AppModel.self) private var model
+    @StateWrapper private var customChosen = false
+
+    var body: some View {
+        let isCustom = customChosen || QuotaInterval.isCustom(model.quotaIntervalMinutes)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Picker("额度刷新间隔", selection: Binding(
+                    get: { isCustom ? -1 : model.quotaIntervalMinutes },
+                    set: { value in
+                        if value == -1 {
+                            customChosen = true
+                            if !QuotaInterval.isCustom(model.quotaIntervalMinutes) { model.quotaIntervalMinutes = 10 }
+                        } else {
+                            customChosen = false
+                            model.quotaIntervalMinutes = value
+                        }
+                    }
+                )) {
+                    ForEach(QuotaInterval.presets, id: \.self) { Text("\($0) 分钟").tag($0) }
+                    Text("自定义…").tag(-1)
+                }
+                if isCustom {
+                    TextField("", value: Binding(
+                        get: { model.quotaIntervalMinutes },
+                        set: { model.quotaIntervalMinutes = $0 }
+                    ), format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 44)
+                    .multilineTextAlignment(.trailing)
+                    Stepper("", value: Binding(
+                        get: { model.quotaIntervalMinutes },
+                        set: { model.quotaIntervalMinutes = $0 }
+                    ), in: QuotaInterval.range)
+                    .labelsHidden()
+                    Text("分钟").font(.caption)
+                }
+            }
+            if model.quotaIntervalMinutes < 2 {
+                Text("Claude 的用量接口刷新太频繁可能被限流")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// 外观 and 玻璃透明度.
+struct AppearanceSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var settings = model
+        Picker("外观", selection: $settings.appearance) {
+            ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+        }
+        HStack {
+            Text("玻璃透明度")
+            Slider(value: $settings.glassTransparency, in: 0...1)
+            Text("\(Int((model.glassTransparency * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .frame(width: 34, alignment: .trailing)
+        }
+        .help("越高越通透，越低越不透明")
     }
 }

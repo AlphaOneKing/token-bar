@@ -70,3 +70,53 @@ enum HoverSelfCheck {
         NSApp.terminate(nil)
     }
 }
+
+/// `TokenBar --debug-appearance`: renders the popover and one hover panel in
+/// light and dark to the Desktop (content only; the glass itself is drawn
+/// by the window server and is replaced by the window colour here).
+@MainActor
+enum AppearanceSelfCheck {
+    static func run() async {
+        let model = AppModel()
+        print("appearance: waiting for data")
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(1))
+            if model.snapshot.scannedAt != .distantPast, case .loaded? = model.quotas[.claude] { break }
+        }
+        try? await Task.sleep(for: .seconds(2))
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        for dark in [false, true] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let views: [(String, AnyView, CGFloat)] = [
+                ("popover", AnyView(PopoverView()), 372),
+                ("hover", AnyView(HoverDetailContent(target: .period(.week)).padding(14)), 330),
+            ]
+            for (name, view, width) in views {
+                let root = view
+                    .frame(width: width)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .environment(model)
+                    .environment(\.colorScheme, scheme)
+                let hosting = NSHostingView(rootView: root)
+                hosting.appearance = appearance
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = appearance
+                window.contentView = hosting
+                hosting.layoutSubtreeIfNeeded()
+                window.setContentSize(hosting.fittingSize)
+                window.orderFrontRegardless()
+                try? await Task.sleep(for: .milliseconds(800))
+                if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                    let url = desktop.appendingPathComponent("token-bar-appearance-\(name)-\(dark ? "dark" : "light").png")
+                    try? rep.representation(using: .png, properties: [:])?.write(to: url)
+                    print("appearance: wrote \(url.lastPathComponent) \(Int(hosting.bounds.width))x\(Int(hosting.bounds.height))")
+                }
+                window.orderOut(nil)
+            }
+        }
+        NSApp.terminate(nil)
+    }
+}

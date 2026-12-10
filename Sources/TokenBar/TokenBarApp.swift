@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--debug-hover") {
             Task { @MainActor in await HoverSelfCheck.run() }
         }
+        if CommandLine.arguments.contains("--debug-appearance") {
+            Task { @MainActor in await AppearanceSelfCheck.run() }
+        }
     }
 }
 

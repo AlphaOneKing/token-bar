@@ -178,7 +178,7 @@ struct HoverDetailRoot: View {
                     .padding(14)
                     .frame(width: HoverDetailController.width, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .tbGlass(in: .rect(cornerRadius: 20))
                     .id(target)
             }
         }
