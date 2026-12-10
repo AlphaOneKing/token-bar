@@ -20,7 +20,11 @@ struct PopoverView: View {
         }
         .padding(14)
         .frame(width: 372)
+        .background(HostWindowReader { window in
+            if model.hover.hostWindow !== window { model.hover.hostWindow = window }
+        })
         .onAppear { model.popoverOpened() }
+        .onDisappear { model.hover.close() }
     }
 }
 
@@ -79,6 +83,7 @@ struct AgentSwitcher: View {
         }
         .buttonStyle(.plain)
         .help("切换到 \(title)")
+        .modifier(OptionalHoverDetail(target: { if case .agent(let a) = target { return .agent(a) } else { return nil } }()))
     }
 }
 
@@ -121,9 +126,11 @@ struct QuotaSection: View {
             case .all:
                 ForEach(model.visibleAgents) { agent in
                     AgentQuotaRows(agent: agent, compact: true)
+                        .hoverDetail(.quota(agent))
                 }
             case .agent(let agent):
                 AgentQuotaRows(agent: agent, compact: false)
+                    .hoverDetail(.quota(agent))
             }
         }
         .glassCard()
@@ -218,9 +225,9 @@ struct StatTiles: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                tile("今天", model.todayTokens, model.cost(.today))
-                tile("本周", model.weekTokens, model.cost(.week))
-                tile("累计", model.allTimeTokens, model.cost(.allTime))
+                tile("今天", model.todayTokens, model.cost(.today)).hoverDetail(.period(.today))
+                tile("本周", model.weekTokens, model.cost(.week)).hoverDetail(.period(.week))
+                tile("累计", model.allTimeTokens, model.cost(.allTime)).hoverDetail(.period(.allTime))
             }
             if model.selectedAgents.contains(where: \.hasLocalTokenLogs) {
                 MonthlyCostRow(month: model.cost(.month),

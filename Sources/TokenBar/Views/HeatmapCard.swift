@@ -22,6 +22,7 @@ struct HeatmapCard: View {
     @Environment(AppModel.self) private var model
     @StateWrapper private var hoverText: String?
     @StateWrapper private var escapeMonitor: Any?
+    @StateWrapper private var cardFrame: CGRect = .zero
 
     private let cellSize: CGFloat = 11
     private let gap: CGFloat = 2.5
@@ -62,6 +63,7 @@ struct HeatmapCard: View {
                                 .frame(width: cellSize, height: cellSize)
                                 .onHover { inside in
                                     if inside, !cell.isPlaceholder { hoverText = cell.tooltip }
+                                    hoverCell(cell, inside: inside, heat: heat)
                                 }
                         }
                     }
@@ -100,12 +102,28 @@ struct HeatmapCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { model.heatmapSelection = nil }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrame = $0 }
         .onHover { inside in
             if !inside { hoverText = nil }
         }
         .onAppear { installEscape() }
         .onDisappear { removeEscape() }
         .glassCard()
+    }
+
+    /// Detail panel for the hovered day, or for the selection while there is one.
+    private func hoverCell(_ cell: HeatmapCell, inside: Bool, heat: HeatmapModel) {
+        let c = cell.id / 7, r = cell.id % 7
+        guard c < heat.days.count, !cell.isPlaceholder else { return }
+        let target: HoverTarget
+        if let range = model.heatmapSelection?.dayRange(in: heat, mode: model.heatmapMode) {
+            target = .range(range)
+        } else if model.heatmapMode == .daily {
+            target = .day(heat.days[c][r])
+        } else {
+            target = .range(heat.days[c][0]...min(heat.days[c][6], heat.today))
+        }
+        if inside { model.hover.enter(target, anchor: cardFrame) } else { model.hover.leave(target) }
     }
 
     /// The cell under a point in the grid, if it is a past (or today's) cell.

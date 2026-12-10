@@ -1,0 +1,72 @@
+import AppKit
+import SwiftUI
+import TokenBarCore
+
+/// `TokenBar --debug-hover`: opens the popover content in a window, shows
+/// every kind of hover panel beside it, prints where each panel landed,
+/// saves a picture of each panel's content to the Desktop, then quits.
+@MainActor
+enum HoverSelfCheck {
+    static func run() async {
+        let model = AppModel()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 372, height: 760),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: PopoverView().environment(model))
+        if let screen = NSScreen.main?.visibleFrame {
+            window.setFrameTopLeftPoint(NSPoint(x: screen.maxX - 400, y: screen.maxY - 10))
+        }
+        window.orderFrontRegardless()
+        print("selfcheck: waiting for data")
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(1))
+            if model.snapshot.scannedAt != .distantPast, case .loaded? = model.quotas[.claude] { break }
+        }
+        try? await Task.sleep(for: .seconds(2))
+        model.hover.hostWindow = window
+
+        let today = DayKey(Date(), calendar: .current)
+        let weekAgo = DayKey(Calendar.current.date(byAdding: .day, value: -6, to: Date())!, calendar: .current)
+        let targets: [(String, HoverTarget, CGFloat)] = [
+            ("day", .day(today), 470),
+            ("range", .range(weekAgo...today), 470),
+            ("quota", .quota(.claude), 60),
+            ("tile", .period(.week), 300),
+            ("agent", .agent(.codex), 10),
+            ("projects", .projects, 700),
+        ]
+        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        for (name, target, y) in targets {
+            model.hover.show(target, anchor: CGRect(x: 14, y: y, width: 344, height: 40))
+            try? await Task.sleep(for: .milliseconds(700))
+            model.hover.relayout()
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let panel = model.hover.debugPanel else { print("selfcheck: \(name) no panel"); continue }
+            print("selfcheck: screen=\(NSStringFromRect(window.screen?.visibleFrame ?? .zero))")
+            print("selfcheck: \(name) visible=\(panel.isVisible) key=\(panel.isKeyWindow) frame=\(NSStringFromRect(panel.frame)) host=\(NSStringFromRect(window.frame)) child=\(panel.parent === window)")
+            for dark in [false] {
+                NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                try? await Task.sleep(for: .milliseconds(600))
+                guard let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                // The glass itself is drawn by the window server and is not
+                // in this picture; only the panel's content is.
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let url = home.appendingPathComponent("token-bar-hover-\(name).png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
+            NSApp.appearance = nil
+        }
+        // Behaviour: hover out closes after the delay, Esc-like close works.
+        model.hover.leave(.projects)
+        try? await Task.sleep(for: .milliseconds(500))
+        print("selfcheck: after leave visible=\(model.hover.isShowing)")
+        model.hover.enter(.agent(.claude), anchor: CGRect(x: 14, y: 10, width: 60, height: 40))
+        try? await Task.sleep(for: .milliseconds(150))
+        print("selfcheck: 150 ms after enter visible=\(model.hover.isShowing)")
+        try? await Task.sleep(for: .milliseconds(300))
+        print("selfcheck: 450 ms after enter visible=\(model.hover.isShowing)")
+        model.hover.close()
+        print("selfcheck: done")
+        NSApp.terminate(nil)
+    }
+}

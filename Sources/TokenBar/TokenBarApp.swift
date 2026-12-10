@@ -6,6 +6,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Menu bar only: no Dock icon, also when run straight from Xcode
         // without the Info.plist that build-app.sh adds.
         NSApp.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("--debug-hover") {
+            Task { @MainActor in await HoverSelfCheck.run() }
+        }
     }
 }
 

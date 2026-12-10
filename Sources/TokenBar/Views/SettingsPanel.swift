@@ -42,6 +42,8 @@ struct SettingsPanel: View {
                     Text("5 分钟").tag(5)
                     Text("15 分钟").tag(15)
                 }
+                Toggle("悬停显示详情", isOn: $settings.hoverDetailsEnabled)
+                    .help("鼠标停在热力图、额度、小计或工具标签上时，在旁边显示详细信息")
                 Toggle("token 数包含缓存读取", isOn: $settings.includeCacheReads)
                     .help("Claude 和 Codex 的缓存读取通常占总量的大头。关掉后只算输入、输出和缓存写入。")
                 Toggle("开机启动", isOn: $settings.launchAtLogin)

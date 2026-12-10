@@ -3,44 +3,34 @@ import SwiftUI
 import TokenBarCore
 
 /// One line under the heatmap: the top project and how many there are.
-/// Clicking it opens the full list beside the popover.
+/// Hovering (or clicking) opens the full list in the detail panel.
 struct ProjectsRow: View {
     @Environment(AppModel.self) private var model
-    @StateWrapper private var showing = false
 
     var body: some View {
         let report = model.projectReport
         let top = report.rows.first { $0.kind == .project }
-        Button {
-            showing.toggle()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "folder")
-                    .font(.system(size: 10, weight: .semibold))
+        HStack(spacing: 5) {
+            Image(systemName: "folder")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text("项目").font(.caption.weight(.medium))
+            if let top {
+                Text("\(top.name) \(TokenFormat.usd(top.cost.usd, estimated: top.cost.isEstimated)) · 共 \(report.projectCount) 个")
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                Text("项目").font(.caption.weight(.medium))
-                if let top {
-                    Text("\(top.name) \(TokenFormat.usd(top.cost.usd, estimated: top.cost.isEstimated)) · 共 \(report.projectCount) 个")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } else {
-                    Text("\(model.projectRange.label)没有记录").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else {
+                Text("\(model.projectRange.label)没有记录").font(.caption).foregroundStyle(.secondary)
             }
-            .contentShape(Rectangle())
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.tertiary)
         }
-        .buttonStyle(.plain)
-        .help("按项目查看用量（\(model.projectRange.label)）")
-        .popover(isPresented: $showing, arrowEdge: .leading) {
-            ProjectsPanel()
-                .environment(model)
-        }
+        .contentShape(Rectangle())
+        .hoverDetail(.projects, openOnTap: true)
     }
 }
 
@@ -48,6 +38,7 @@ struct ProjectsRow: View {
 /// cost, and the session count.
 struct ProjectsPanel: View {
     @Environment(AppModel.self) private var model
+    var embedded = false
     @StateWrapper private var query = ""
 
     var body: some View {
@@ -86,8 +77,8 @@ struct ProjectsPanel: View {
                 .font(.caption2).foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
-        .frame(width: 320)
+        .padding(embedded ? 0 : 12)
+        .frame(width: embedded ? nil : 320)
     }
 
     private func filtered(_ rows: [ProjectRow]) -> [ProjectRow] {

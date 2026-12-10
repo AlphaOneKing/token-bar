@@ -100,6 +100,16 @@ final class AppModel {
         }
     }
 
+    /// Show the detail panel beside the popover on hover.
+    var hoverDetailsEnabled: Bool = (UserDefaults.standard.object(forKey: "hoverDetails") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(hoverDetailsEnabled, forKey: "hoverDetails")
+            if !hoverDetailsEnabled { hover.close() }
+        }
+    }
+
+    @ObservationIgnored let hover = HoverDetailController()
+
     // MARK: UI state
 
     var heatmapMode: HeatmapMode = .daily {
@@ -139,6 +149,7 @@ final class AppModel {
     }
 
     init() {
+        hover.model = self
         fixSelection()
         startTimers()
         refreshNow()
@@ -222,6 +233,22 @@ final class AppModel {
     }
 
     // MARK: Projects
+
+    /// Usage of some agents with the rate for Codex's account-only tokens.
+    func pricedUsages(_ agents: [AgentID]) -> [PricedUsage] {
+        let rate = CostCalculator.blendedRate(localSnapshot.usage(for: .codex), book: priceBook)
+        return agents.map { ($0, snapshot.usage(for: $0), $0 == .codex ? rate : nil) }
+    }
+
+    var last30Days: ClosedRange<DayKey> {
+        let calendar = Calendar.current
+        let today = DayKey(Date(), calendar: calendar)
+        return DayKey(calendar.date(byAdding: .day, value: -29, to: Date()) ?? Date(), calendar: calendar)...today
+    }
+
+    func projectReport(range: ClosedRange<DayKey>, agents: [AgentID]? = nil) -> ProjectReport {
+        ProjectReport.build(pricedUsages(agents ?? selectedAgents), range: range, book: priceBook)
+    }
 
     /// The heatmap selection's days, or the last 30 days.
     var projectRange: (range: ClosedRange<DayKey>, label: String) {
