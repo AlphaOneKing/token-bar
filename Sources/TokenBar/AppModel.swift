@@ -86,6 +86,31 @@ final class AppModel {
         }
     }
 
+    /// How account emails appear (显示 / 打码 / 隐藏).
+    var accountDisplay: AccountDisplay = AccountDisplay(rawValue: UserDefaults.standard.string(forKey: "accountDisplay") ?? "") ?? .show {
+        didSet { UserDefaults.standard.set(accountDisplay.rawValue, forKey: "accountDisplay") }
+    }
+
+    /// Signed-in accounts read from local files (memory only).
+    private(set) var localAccounts: [AgentID: String] = [:]
+
+    /// The account text to show for an agent, after 显示 / 打码 / 隐藏.
+    func accountText(for agent: AgentID) -> String? {
+        var email = localAccounts[agent]
+        if email == nil, case .loaded(let info)? = quotas[agent] { email = info.account }
+        // For screenshots in the self-checks: a placeholder instead of the real address.
+        if email != nil, let fake = ProcessInfo.processInfo.environment["TOKENBAR_FAKE_ACCOUNT"] { email = fake }
+        return accountDisplay.text(email)
+    }
+
+    func reloadAccounts() {
+        Task.detached(priority: .utility) {
+            var found: [AgentID: String] = [:]
+            for agent in AgentID.allCases { if let e = AccountReader.email(for: agent) { found[agent] = e } }
+            await MainActor.run { self.localAccounts = found }
+        }
+    }
+
     /// Also show a Dock icon (off: menu bar only).
     var showInDock: Bool = UserDefaults.standard.bool(forKey: DockPresence.key) {
         didSet {
@@ -135,6 +160,7 @@ final class AppModel {
     }
 
     @ObservationIgnored let hover = HoverDetailController()
+    @ObservationIgnored let updates = UpdateController()
 
     /// Tallest the panel may be on this screen (set when it opens).
     var panelMaxHeight: CGFloat = .infinity
@@ -244,6 +270,7 @@ final class AppModel {
     var switcherLayout: SwitcherLayout { SwitcherLayout.of(visibleAgents) }
 
     func redetectAgents() {
+        reloadAccounts()
         Task.detached(priority: .utility) {
             let found = AgentDetector.detect(commandsOnPath: AgentDetector.lookUpCommands())
             await MainActor.run {

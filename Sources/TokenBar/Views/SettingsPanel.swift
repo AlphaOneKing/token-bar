@@ -58,6 +58,12 @@ struct SettingsPanel: View {
                 }
                 IntervalSetting()
                 AppearanceSettings()
+                Picker("账户信息", selection: $settings.accountDisplay) {
+                    Text("显示").tag(AccountDisplay.show)
+                    Text("打码").tag(AccountDisplay.mask)
+                    Text("隐藏").tag(AccountDisplay.hide)
+                }
+                .help("截图分享时可以选“打码”或“隐藏”")
                 Toggle("悬停显示详情", isOn: $settings.hoverDetailsEnabled)
                     .help("鼠标停在热力图、额度、小计或工具标签上时，在旁边显示详细信息")
                 Toggle("token 数包含缓存读取", isOn: $settings.includeCacheReads)
@@ -70,6 +76,9 @@ struct SettingsPanel: View {
                 }
             }
             .glassCard()
+
+            UpdateSettings()
+                .glassCard()
 
             PriceSettings()
 

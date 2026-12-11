@@ -120,14 +120,14 @@ struct PriceSettings: View {
             .font(.system(size: 9, weight: .medium))
             .foregroundStyle(.secondary)
 
-            ScrollView {
+            GutterScrollView(maxHeight: 180) {
                 VStack(spacing: 3) {
                     ForEach(model.priceBook.models.indices, id: \.self) { index in
                         PriceRow(index: index)
                     }
                 }
             }
-            .frame(maxHeight: 180)
+            .padding(.trailing, -10) // the gutter uses the card's own margin
 
             HStack {
                 Spacer()

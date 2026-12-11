@@ -157,7 +157,8 @@ public enum AntigravityQuotaClient {
         if windows.isEmpty, let status { windows = parseModelConfigs(status) }
         guard !windows.isEmpty else { throw QuotaError.badResponse }
 
-        let info = QuotaInfo(agent: .antigravity, plan: status.flatMap(planName), windows: windows, fetchedAt: Date())
+        var info = QuotaInfo(agent: .antigravity, plan: status.flatMap(planName), windows: windows, fetchedAt: Date())
+        info.account = status.flatMap { (($0["userStatus"] as? [String: Any])?["email"] as? String) }
         store.save(info)
         return info
     }

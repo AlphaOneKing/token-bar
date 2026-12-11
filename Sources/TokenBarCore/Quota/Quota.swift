@@ -75,6 +75,8 @@ public struct QuotaInfo: Sendable {
     /// Resets the account holds. nil: the server said nothing about resets;
     /// empty: it says the account has none.
     public var resetCredits: [ResetCredit]?
+    /// The signed-in account, when the service reports it (kept in memory).
+    public var account: String?
 
     public init(agent: AgentID, plan: String?, windows: [QuotaWindow], fetchedAt: Date, sourceNote: String? = nil, resetCredits: [ResetCredit]? = nil) {
         self.agent = agent

@@ -234,6 +234,9 @@ struct QuotaDetail: View {
                     Text(plan).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if let account = model.accountText(for: agent) {
+                    Text(account).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
             }
 
             switch model.quotas[agent] ?? .idle {
@@ -419,6 +422,9 @@ struct AgentDetail: View {
                 Text(agent.displayName).font(.headline)
                 Spacer()
                 if let plan = model.detectedPlan(for: agent) { Text(plan).font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+            }
+            if let account = model.accountText(for: agent) {
+                line("账户", account)
             }
             line("剩余额度", model.remainingPercent(for: agent).map { "\(Int($0.rounded()))%" } ?? "—")
             line("今天", DetailText.money(todayCost))

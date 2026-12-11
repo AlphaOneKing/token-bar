@@ -223,3 +223,77 @@ enum ScrollSelfCheck {
         return nil
     }
 }
+
+/// `TOKENBAR_PRETEND_VERSION=0.0.9 TOKENBAR_FAKE_ACCOUNT=user@example.com
+/// TokenBar --debug-ui`: opens the real panel, checks that no scroll view
+/// shows a system scroller, and saves pictures of the main view and of the
+/// settings (update rows, price table).
+@MainActor
+enum UISelfCheck {
+    static func run() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        guard let status = AppDelegate.shared?.status else { return }
+        let model = status.model
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(1))
+            if model.snapshot.scannedAt != .distantPast, case .loaded? = model.quotas[.claude] { break }
+        }
+        try? await Task.sleep(for: .seconds(3))
+        status.show()
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let panel = model.hover.hostWindow, let view = panel.contentView else { NSApp.terminate(nil); return }
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        func snap(_ name: String) -> NSImage? {
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let image = NSImage(size: view.bounds.size)
+            image.addRepresentation(rep)
+            return image
+        }
+        func scrollers(_ label: String) {
+            var all: [NSScrollView] = []
+            func walk(_ v: NSView) { if let s = v as? NSScrollView { all.append(s) }; v.subviews.forEach(walk) }
+            walk(view)
+            for style in [NSScroller.Style.overlay, .legacy] {
+                all.forEach { $0.scrollerStyle = style }
+                let shown = all.filter { $0.hasVerticalScroller && !($0.verticalScroller?.isHidden ?? true) }.count
+                print("ui: \(label) scrollViews=\(all.count) systemScrollersShown(\(style == .legacy ? "always" : "overlay"))=\(shown)")
+            }
+        }
+        print("ui: update available=\(model.updates.available?.version ?? "none") current=\(model.updates.currentVersion)")
+        print("ui: accounts found=\(AgentID.allCases.map { "\($0.rawValue):\(model.accountText(for: $0) != nil ? "found" : "not found")" }.joined(separator: " "))")
+        scrollers("main")
+        let main = snap("main")
+        model.showingSettings = true
+        try? await Task.sleep(for: .seconds(1))
+        scrollers("settings")
+        let settingsTop = snap("settings")
+        // Scroll the settings down to the price table.
+        var outer: NSScrollView?
+        func walk(_ v: NSView) { if outer == nil, let s = v as? NSScrollView { outer = s }; v.subviews.forEach(walk) }
+        walk(view)
+        if let outer, let doc = outer.documentView {
+            outer.contentView.scroll(to: NSPoint(x: 0, y: max(0, doc.frame.height - outer.contentView.bounds.height)))
+            outer.reflectScrolledClipView(outer.contentView)
+        }
+        try? await Task.sleep(for: .milliseconds(800))
+        let settingsBottom = snap("settings-bottom")
+        // One picture: main, settings top, settings bottom side by side.
+        let parts = [main, settingsTop, settingsBottom].compactMap { $0 }
+        let w = parts.reduce(0) { $0 + $1.size.width + 20 }
+        let h = parts.map(\.size.height).max() ?? 0
+        let sheet = NSImage(size: NSSize(width: w, height: h))
+        sheet.lockFocus()
+        NSColor(white: 0.9, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: w, height: h).fill()
+        var x: CGFloat = 0
+        for p in parts { p.draw(in: NSRect(x: x, y: h - p.size.height, width: p.size.width, height: p.size.height)); x += p.size.width + 20 }
+        sheet.unlockFocus()
+        if let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: desktop.appendingPathComponent("token-bar-update-preview.png"))
+            print("ui: wrote token-bar-update-preview.png")
+        }
+        model.showingSettings = false
+        status.close()
+        NSApp.terminate(nil)
+    }
+}

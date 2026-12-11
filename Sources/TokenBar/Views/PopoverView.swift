@@ -28,6 +28,11 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             if !model.showingSettings, case .tabs = model.switcherLayout {
                 AgentSwitcher()
+                // A hairline between the tabs and the cards, as in CodexBar.
+                Rectangle()
+                    .fill(Color.primary.opacity(0.12))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, 2)
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -176,13 +181,29 @@ struct QuotaSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("订阅额度").font(.headline)
-                Spacer()
-                if case .agent(let agent) = model.selection, case .loaded(let info)? = model.quotas[agent], let plan = info.plan {
-                    Text(plan)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("订阅额度").font(.headline)
+                    if case .agent(let agent) = model.selection {
+                        Text(agent.displayName).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 12)
+                if case .agent(let agent) = model.selection {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if let account = model.accountText(for: agent) {
+                            Text(account)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        if case .loaded(let info)? = model.quotas[agent], let plan = info.plan {
+                            Text(plan)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
             switch model.selection {
@@ -211,9 +232,17 @@ struct AgentQuotaRows: View {
                 HStack(spacing: 5) {
                     AgentIcon(agent, size: 12)
                     Text(agent.shortName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(agent.tint)
+                    Spacer(minLength: 8)
+                    if let account = model.accountText(for: agent) {
+                        Text(account)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(agent.tint)
             }
             switch model.quotas[agent] ?? .idle {
             case .idle, .loading:
@@ -331,9 +360,16 @@ struct FooterBar: View {
                 withAnimation(.smooth(duration: 0.2)) { model.showingSettings = true }
             } label: {
                 Image(systemName: "gearshape")
+                    .overlay(alignment: .topTrailing) {
+                        if model.updates.available != nil {
+                            Circle().fill(Color.accentColor).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                        }
+                    }
             }
             .buttonStyle(.glass)
-            .help("设置")
+            .help(model.updates.available == nil ? "设置" : "设置（有新版本）")
+
+            UpdatePill()
 
             Spacer()
 
@@ -452,5 +488,55 @@ struct EdgeFadeMask: View {
         }
         .animation(.easeOut(duration: 0.2), value: top)
         .animation(.easeOut(duration: 0.2), value: bottom)
+    }
+}
+
+/// A vertical scroll area without the system scroller: a thin indicator
+/// sits in a gutter on the right that the content never enters, and the
+/// edges fade when there is more to scroll.
+struct GutterScrollView<Content: View>: View {
+    var maxHeight: CGFloat
+    var gutter: CGFloat = 10
+    @ViewBuilder let content: Content
+
+    @StateWrapper private var metrics = ScrollMetrics()
+    @StateWrapper private var contentHeight: CGFloat = 100
+    @StateWrapper private var visible = false
+    @StateWrapper private var hideTask: Task<Void, Never>?
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+                .padding(.trailing, gutter)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
+            ScrollMetrics(offset: geo.contentOffset.y, content: geo.contentSize.height, visible: geo.containerSize.height)
+        } action: { _, new in
+            metrics = new
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase != .idle { flash() }
+        }
+        .mask { EdgeFadeMask(top: metrics.canScrollUp, bottom: metrics.canScrollDown) }
+        .overlay(alignment: .topTrailing) {
+            ScrollIndicator(metrics: metrics, visible: visible)
+                .padding(.trailing, (gutter - 4) / 2)
+                .onHover { if $0 { flash() } }
+        }
+        .frame(height: min(contentHeight, maxHeight))
+    }
+
+    private func flash() {
+        guard metrics.isScrollable else { return }
+        withAnimation(.easeOut(duration: 0.15)) { visible = true }
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.4)) { visible = false }
+        }
     }
 }

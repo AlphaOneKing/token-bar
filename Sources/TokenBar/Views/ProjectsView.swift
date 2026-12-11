@@ -55,7 +55,7 @@ struct ProjectsPanel: View {
             TextField("搜索项目或路径", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
-            ScrollView {
+            GutterScrollView(maxHeight: 8 * 46) {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(rows) { row in
                         ProjectLine(row: row)
@@ -66,7 +66,7 @@ struct ProjectsPanel: View {
                     }
                 }
             }
-            .frame(height: min(CGFloat(max(rows.count, 1)) * 46, 8 * 46))
+            .padding(.trailing, -10)
             Divider()
             HStack {
                 Text("会话（\(label)）").font(.caption).foregroundStyle(.secondary)
