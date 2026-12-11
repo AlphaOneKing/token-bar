@@ -119,9 +119,91 @@ func token(_ ctx: CGContext, _ size: CGFloat) {
     ctx.strokePath()
 }
 
-let candidates: [(String, (CGContext, CGFloat) -> Void)] = [("1 Gauge", gauge), ("2 Bars", bars), ("3 Dots", dots), ("4 Token", token)]
+// MARK: Light designs (v3)
+// A bright style: a white, slightly cool squircle and one bold mark in a
+// lively indigo -> blue -> cyan gradient with a soft coloured shadow.
+
+let vivid: [UInt32] = [0x5B4BF5, 0x2F6BFF, 0x1FC7F0]
+
+func lightBody(_ ctx: CGContext, _ size: CGFloat) -> CGRect {
+    body(ctx, size, top: 0xFFFFFF, bottom: 0xEEF2F8)
+}
+
+/// Draws `path` filled with the vivid gradient over a soft blue shadow.
+func vividMark(_ ctx: CGContext, _ path: CGPath, _ rect: CGRect, size: CGFloat) {
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.018), blur: size * 0.045, color: rgb(0x2F6BFF, 0.35))
+    ctx.addPath(path)
+    ctx.setFillColor(rgb(0x2F6BFF))
+    ctx.fillPath()
+    ctx.restoreGState()
+    let box = path.boundingBox
+    fill(ctx, path, vivid, from: CGPoint(x: box.minX, y: box.maxY), to: CGPoint(x: box.maxX, y: box.minY))
+}
+
+/// v3-1 Arc: one bold 270-degree gauge arc.
+func lightGauge(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = lightBody(ctx, size)
+    let arc = CGMutablePath()
+    arc.addArc(center: CGPoint(x: rect.midX, y: rect.midY - rect.height * 0.01), radius: rect.width * 0.27,
+               startAngle: -.pi / 4, endAngle: .pi * 5 / 4, clockwise: false)
+    vividMark(ctx, arc.copy(strokingWithWidth: rect.width * 0.13, lineCap: .round, lineJoin: .round, miterLimit: 1), rect, size: size)
+}
+
+/// v3-2 Bars: three bold rising bars as one mark.
+func lightBars(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = lightBody(ctx, size)
+    let w = rect.width * 0.14, gap = rect.width * 0.07
+    let total = 3 * w + 2 * gap
+    let base = rect.minY + rect.height * 0.22
+    let path = CGMutablePath()
+    for (i, h) in [0.24, 0.39, 0.56].enumerated() {
+        let r = CGRect(x: rect.midX - total / 2 + CGFloat(i) * (w + gap), y: base, width: w, height: rect.height * h)
+        path.addRoundedRect(in: r, cornerWidth: w / 2, cornerHeight: w / 2)
+    }
+    vividMark(ctx, path, rect, size: size)
+}
+
+/// v3-3 Token: a bold coin with a white crescent highlight.
+func lightToken(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = lightBody(ctx, size)
+    let d = rect.width * 0.54
+    let coin = CGRect(x: rect.midX - d / 2, y: rect.midY - d / 2, width: d, height: d)
+    vividMark(ctx, CGPath(ellipseIn: coin, transform: nil), rect, size: size)
+    let ring = CGMutablePath()
+    ring.addArc(center: CGPoint(x: coin.midX, y: coin.midY), radius: d * 0.32, startAngle: .pi * 0.55, endAngle: .pi * 1.05, clockwise: false)
+    ctx.addPath(ring.copy(strokingWithWidth: d * 0.07, lineCap: .round, lineJoin: .round, miterLimit: 1))
+    ctx.setFillColor(rgb(0xFFFFFF, 0.85))
+    ctx.fillPath()
+}
+
+/// v3-4 Tiles: a 2x2 heatmap slice, each tile a different step of the gradient.
+func lightTiles(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = lightBody(ctx, size)
+    let cell = rect.width * 0.25, gap = rect.width * 0.05
+    let side = 2 * cell + gap
+    let colors: [[UInt32]] = [[0x1FC7F0, 0x2F6BFF], [0x7FB2FF, 0x5B4BF5]]
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.015), blur: size * 0.04, color: rgb(0x2F6BFF, 0.3))
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    for (row, line) in colors.enumerated() {
+        for (col, color) in line.enumerated() {
+            let r = CGRect(x: rect.midX - side / 2 + CGFloat(col) * (cell + gap),
+                           y: rect.midY + side / 2 - CGFloat(row + 1) * cell - CGFloat(row) * gap, width: cell, height: cell)
+            ctx.addPath(CGPath(roundedRect: r, cornerWidth: cell * 0.28, cornerHeight: cell * 0.28, transform: nil))
+            ctx.setFillColor(rgb(color))
+            ctx.fillPath()
+        }
+    }
+    ctx.endTransparencyLayer()
+    ctx.restoreGState()
+}
+
+/// Earlier dark candidates (v2), kept for reference.
+let darkCandidates: [(String, (CGContext, CGFloat) -> Void)] = [("Gauge", gauge), ("Bars", bars), ("Dots", dots), ("Token", token)]
+let candidates: [(String, (CGContext, CGFloat) -> Void)] = [("1 Arc", lightGauge), ("2 Bars", lightBars), ("3 Token", lightToken), ("4 Tiles", lightTiles)]
 /// The design written to AppIcon.icns.
-let shipped = gauge
+let shipped = lightGauge
 
 // MARK: Output
 
