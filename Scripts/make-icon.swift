@@ -2,9 +2,9 @@
 //
 //   swiftc -O Scripts/make-icon.swift -o /tmp/make-icon && /tmp/make-icon [--options <png>]
 //
-// The design is original: a deep-blue to cyan glass squircle with a small
-// token heatmap (graded blue cells) inside a thin white quota ring.
-// `--options <png>` also renders the three candidate designs side by side.
+// The designs are original and minimal: one idea each on a macOS-grid
+// squircle. `shipped` goes into the .icns; `--options <png>` renders all
+// candidates side by side on light and dark strips.
 import AppKit
 import CoreGraphics
 import Foundation
@@ -24,134 +24,104 @@ func bodyRect(_ size: CGFloat) -> CGRect {
 }
 
 func squircle(_ rect: CGRect) -> CGPath {
-    CGPath(roundedRect: rect, cornerWidth: rect.width * 0.225, cornerHeight: rect.width * 0.225, transform: nil)
+    CGPath(roundedRect: rect, cornerWidth: rect.width * 185 / 824, cornerHeight: rect.width * 185 / 824, transform: nil)
 }
 
-func glassBody(_ ctx: CGContext, _ size: CGFloat, top: UInt32, bottom: UInt32) {
+func gradient(_ colors: [UInt32]) -> CGGradient {
+    CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors.map { rgb($0) } as CFArray, locations: nil)!
+}
+
+/// The squircle with the standard soft shadow, a vertical gradient and a
+/// very faint light at the top. Returns the body rect.
+@discardableResult
+func body(_ ctx: CGContext, _ size: CGFloat, top: UInt32, bottom: UInt32) -> CGRect {
     let rect = bodyRect(size)
     let path = squircle(rect)
-    // Drop shadow under the body.
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.012), blur: size * 0.03, color: rgb(0x000000, 0.35))
+    ctx.setShadow(offset: CGSize(width: 0, height: -size * 0.01), blur: size * 0.025, color: rgb(0x000000, 0.28))
     ctx.addPath(path)
     ctx.setFillColor(rgb(bottom))
     ctx.fillPath()
     ctx.restoreGState()
-
     ctx.saveGState()
     ctx.addPath(path)
     ctx.clip()
-    let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [rgb(top), rgb(bottom)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(gradient, start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), options: [])
-    // Soft top highlight, like light on glass.
-    let shine = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                           colors: [rgb(0xffffff, 0.38), rgb(0xffffff, 0)] as CFArray, locations: [0, 1])!
-    ctx.drawRadialGradient(shine, startCenter: CGPoint(x: rect.midX, y: rect.maxY + rect.height * 0.1), startRadius: 0,
-                           endCenter: CGPoint(x: rect.midX, y: rect.maxY + rect.height * 0.1), endRadius: rect.height * 0.75, options: [])
+    ctx.drawLinearGradient(gradient([top, bottom]), start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
+    let light = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [rgb(0xffffff, 0.10), rgb(0xffffff, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(light, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.1), options: [])
     ctx.restoreGState()
+    return rect
+}
 
-    // Hairline rim.
+/// Fills `path` with a gradient running from `from` to `to`.
+func fill(_ ctx: CGContext, _ path: CGPath, _ colors: [UInt32], from: CGPoint, to: CGPoint) {
     ctx.saveGState()
-    ctx.addPath(squircle(rect.insetBy(dx: size * 0.004, dy: size * 0.004)))
-    ctx.setStrokeColor(rgb(0xffffff, 0.35))
-    ctx.setLineWidth(max(1, size * 0.006))
-    ctx.strokePath()
+    ctx.addPath(path)
+    ctx.clip()
+    ctx.drawLinearGradient(gradient(colors), start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     ctx.restoreGState()
 }
 
-/// Heatmap cell colours, dim to bright.
-let cellColors: [UInt32] = [0x2A4F9E, 0x3D7BE0, 0x63A8FF, 0xA9D4FF, 0xFFFFFF]
+// MARK: Designs
 
-func heatmap(_ ctx: CGContext, center: CGPoint, side: CGFloat, levels: [[Int]]) {
-    let n = CGFloat(levels.count)
-    let gap = side * 0.07
-    let cell = (side - gap * (n - 1)) / n
-    let origin = CGPoint(x: center.x - side / 2, y: center.y - side / 2)
-    for (row, line) in levels.enumerated() {
-        for (col, level) in line.enumerated() {
-            let r = CGRect(x: origin.x + CGFloat(col) * (cell + gap), y: origin.y + CGFloat(levels.count - 1 - row) * (cell + gap),
+/// 1 Gauge: one thick 270° arc, open at the bottom, blue to cyan.
+func gauge(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = body(ctx, size, top: 0x15233F, bottom: 0x0A1222)
+    let c = CGPoint(x: rect.midX, y: rect.midY - rect.height * 0.01)
+    let radius = rect.width * 0.27
+    let arc = CGMutablePath()
+    arc.addArc(center: c, radius: radius, startAngle: -.pi / 4, endAngle: .pi * 5 / 4, clockwise: false)
+    let stroke = arc.copy(strokingWithWidth: rect.width * 0.11, lineCap: .round, lineJoin: .round, miterLimit: 1)
+    fill(ctx, stroke, [0x2F6BFF, 0x35D2F5], from: CGPoint(x: rect.minX, y: rect.minY), to: CGPoint(x: rect.maxX, y: rect.maxY))
+}
+
+/// 2 Bars: three white bars of rising height on soft blue.
+func bars(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = body(ctx, size, top: 0x4C9BFF, bottom: 0x2563EB)
+    let w = rect.width * 0.13, gap = rect.width * 0.075
+    let heights: [CGFloat] = [0.26, 0.40, 0.54]
+    let total = 3 * w + 2 * gap
+    let base = rect.minY + rect.height * 0.23
+    for (i, h) in heights.enumerated() {
+        let r = CGRect(x: rect.midX - total / 2 + CGFloat(i) * (w + gap), y: base, width: w, height: rect.height * h)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: w / 2, cornerHeight: w / 2, transform: nil))
+        ctx.setFillColor(rgb(0xFFFFFF, 0.97))
+        ctx.fillPath()
+    }
+}
+
+/// 3 Dots: a 2×2 slice of the heatmap in four shades of one blue, on white.
+func dots(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = body(ctx, size, top: 0xFFFFFF, bottom: 0xEEF1F6)
+    let cell = rect.width * 0.24, gap = rect.width * 0.05
+    let shades: [[UInt32]] = [[0x9CC3FF, 0x2F6BFF], [0x5C92FF, 0xC9DDFF]]
+    let side = 2 * cell + gap
+    for (row, line) in shades.enumerated() {
+        for (col, shade) in line.enumerated() {
+            let r = CGRect(x: rect.midX - side / 2 + CGFloat(col) * (cell + gap), y: rect.midY + side / 2 - CGFloat(row + 1) * cell - CGFloat(row) * gap,
                            width: cell, height: cell)
-            ctx.addPath(CGPath(roundedRect: r, cornerWidth: cell * 0.28, cornerHeight: cell * 0.28, transform: nil))
-            ctx.setFillColor(rgb(cellColors[level], level == 0 ? 0.55 : 1))
+            ctx.addPath(CGPath(roundedRect: r, cornerWidth: cell * 0.26, cornerHeight: cell * 0.26, transform: nil))
+            ctx.setFillColor(rgb(shade))
             ctx.fillPath()
         }
     }
 }
 
-// MARK: Designs
-
-/// A: glass squircle, 4×4 heatmap, thin quota ring.
-func designA(_ ctx: CGContext, _ size: CGFloat) {
-    glassBody(ctx, size, top: 0x1FC8F0, bottom: 0x0B2A7A)
-    let rect = bodyRect(size)
-    let c = CGPoint(x: rect.midX, y: rect.midY)
-    // Quota ring: a faint full track and a bright 75% arc.
-    let radius = rect.width * 0.36
-    ctx.setLineCap(.round)
-    ctx.setLineWidth(rect.width * 0.045)
-    ctx.setStrokeColor(rgb(0xffffff, 0.22))
-    ctx.addArc(center: c, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
-    ctx.strokePath()
-    ctx.setStrokeColor(rgb(0xffffff, 0.95))
-    ctx.addArc(center: c, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - .pi * 1.5, clockwise: true)
-    ctx.strokePath()
-    heatmap(ctx, center: c, side: rect.width * 0.4, levels: [
-        [1, 2, 0, 3],
-        [2, 4, 3, 1],
-        [0, 3, 4, 2],
-        [3, 1, 2, 4],
-    ])
-}
-
-/// B: a stack of token coins with a small gauge.
-func designB(_ ctx: CGContext, _ size: CGFloat) {
-    glassBody(ctx, size, top: 0x5B7CFF, bottom: 0x1A1F6B)
-    let rect = bodyRect(size)
-    let w = rect.width * 0.46, h = rect.width * 0.12
-    for i in 0..<4 {
-        let y = rect.minY + rect.height * 0.2 + CGFloat(i) * h * 0.85
-        let coin = CGRect(x: rect.midX - w / 2 - rect.width * 0.08, y: y, width: w, height: h)
-        ctx.addEllipse(in: coin)
-        ctx.setFillColor(rgb(i == 3 ? 0xFFFFFF : 0xA9D4FF, i == 3 ? 1 : 0.85))
-        ctx.fillPath()
-        ctx.addEllipse(in: coin.insetBy(dx: w * 0.18, dy: h * 0.22))
-        ctx.setStrokeColor(rgb(0x3D7BE0, 0.8))
-        ctx.setLineWidth(rect.width * 0.012)
-        ctx.strokePath()
-    }
-    let c = CGPoint(x: rect.midX + rect.width * 0.2, y: rect.maxY - rect.height * 0.3)
-    ctx.setLineCap(.round)
-    ctx.setLineWidth(rect.width * 0.05)
-    ctx.setStrokeColor(rgb(0xffffff, 0.25))
-    ctx.addArc(center: c, radius: rect.width * 0.16, startAngle: .pi, endAngle: 0, clockwise: true)
-    ctx.strokePath()
-    ctx.setStrokeColor(rgb(0xffffff))
-    ctx.addArc(center: c, radius: rect.width * 0.16, startAngle: .pi, endAngle: .pi * 0.35, clockwise: true)
+/// 4 Token: one solid coin with a thin inner highlight.
+func token(_ ctx: CGContext, _ size: CGFloat) {
+    let rect = body(ctx, size, top: 0x15233F, bottom: 0x0A1222)
+    let d = rect.width * 0.5
+    let coin = CGRect(x: rect.midX - d / 2, y: rect.midY - d / 2, width: d, height: d)
+    fill(ctx, CGPath(ellipseIn: coin, transform: nil), [0x5AA8FF, 0x2457E8], from: CGPoint(x: coin.midX, y: coin.maxY), to: CGPoint(x: coin.midX, y: coin.minY))
+    ctx.addEllipse(in: coin.insetBy(dx: d * 0.09, dy: d * 0.09))
+    ctx.setStrokeColor(rgb(0xFFFFFF, 0.35))
+    ctx.setLineWidth(max(1, d * 0.02))
     ctx.strokePath()
 }
 
-/// C: a minimal glass "T" over heatmap dots.
-func designC(_ ctx: CGContext, _ size: CGFloat) {
-    glassBody(ctx, size, top: 0x8FE3FF, bottom: 0x2B6FD6)
-    let rect = bodyRect(size)
-    let n = 6
-    let step = rect.width * 0.12
-    let start = CGPoint(x: rect.midX - step * CGFloat(n - 1) / 2, y: rect.midY - step * CGFloat(n - 1) / 2)
-    for i in 0..<n { for j in 0..<n {
-        let level = (i * 3 + j * 5) % 5
-        let d = rect.width * 0.045
-        ctx.addEllipse(in: CGRect(x: start.x + CGFloat(i) * step - d / 2, y: start.y + CGFloat(j) * step - d / 2, width: d, height: d))
-        ctx.setFillColor(rgb(cellColors[level], 0.5))
-        ctx.fillPath()
-    } }
-    ctx.setFillColor(rgb(0xffffff, 0.95))
-    let bar = rect.width * 0.12
-    ctx.addPath(CGPath(roundedRect: CGRect(x: rect.midX - rect.width * 0.28, y: rect.maxY - rect.height * 0.3, width: rect.width * 0.56, height: bar),
-                       cornerWidth: bar / 2, cornerHeight: bar / 2, transform: nil))
-    ctx.addPath(CGPath(roundedRect: CGRect(x: rect.midX - bar / 2, y: rect.minY + rect.height * 0.18, width: bar, height: rect.height * 0.56),
-                       cornerWidth: bar / 2, cornerHeight: bar / 2, transform: nil))
-    ctx.fillPath()
-}
+let candidates: [(String, (CGContext, CGFloat) -> Void)] = [("1 Gauge", gauge), ("2 Bars", bars), ("3 Dots", dots), ("4 Token", token)]
+/// The design written to AppIcon.icns.
+let shipped = gauge
 
 // MARK: Output
 
@@ -172,8 +142,8 @@ let fm = FileManager.default
 let iconset = fm.temporaryDirectory.appendingPathComponent("AppIcon-\(UUID().uuidString).iconset")
 try! fm.createDirectory(at: iconset, withIntermediateDirectories: true)
 for base in [16, 32, 128, 256, 512] {
-    writePNG(render(base, designA), iconset.appendingPathComponent("icon_\(base)x\(base).png"))
-    writePNG(render(base * 2, designA), iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png"))
+    writePNG(render(base, shipped), iconset.appendingPathComponent("icon_\(base)x\(base).png"))
+    writePNG(render(base * 2, shipped), iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png"))
 }
 let icns = workingRoot.appendingPathComponent("Resources/AppIcon.icns")
 let task = Process()
@@ -186,23 +156,32 @@ print("wrote \(icns.path) (status \(task.terminationStatus))")
 
 if let i = CommandLine.arguments.firstIndex(of: "--options"), i + 1 < CommandLine.arguments.count {
     let out = URL(fileURLWithPath: CommandLine.arguments[i + 1])
-    let tile = 360, small = 32, pad = 30, labelH = 50
-    let width = pad + 3 * (tile + pad), height = pad + tile + 20 + small * 2 + labelH + pad
+    let tile = 256, pad = 36, labelH = 44, stripH = 120
+    let column = tile + 2 * pad
+    let width = column * candidates.count, height = pad + labelH + tile + pad + 2 * stripH
     let sheet = NSImage(size: NSSize(width: width, height: height))
     sheet.lockFocus()
-    NSColor(white: 0.93, alpha: 1).setFill()
+    NSColor(white: 0.97, alpha: 1).setFill()
     NSRect(x: 0, y: 0, width: width, height: height).fill()
-    for (k, entry) in [("A（采用）", designA), ("B", designB), ("C", designC)].enumerated() {
-        let x = pad + k * (tile + pad)
-        let big = NSImage(cgImage: render(1024, entry.1), size: NSSize(width: tile, height: tile))
-        big.draw(in: NSRect(x: x, y: height - pad - tile, width: tile, height: tile))
-        // Small sizes, as in Finder lists and the Dock at its smallest.
-        for (m, s) in [16, 32, 64].enumerated() {
-            let img = NSImage(cgImage: render(s * 2, entry.1), size: NSSize(width: s, height: s))
-            img.draw(in: NSRect(x: x + m * 80, y: pad + labelH, width: s, height: s))
+    // Two Dock-like strips at the bottom: light and dark.
+    NSColor(white: 0.88, alpha: 1).setFill()
+    NSRect(x: 0, y: stripH, width: width, height: stripH).fill()
+    NSColor(white: 0.13, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: width, height: stripH).fill()
+    for (k, entry) in candidates.enumerated() {
+        let x = k * column + pad
+        let label = NSAttributedString(string: entry.0, attributes: [.font: NSFont.systemFont(ofSize: 24, weight: .semibold), .foregroundColor: NSColor.black])
+        label.draw(at: NSPoint(x: x, y: height - pad - 30))
+        NSImage(cgImage: render(1024, entry.1), size: NSSize(width: tile, height: tile))
+            .draw(in: NSRect(x: x, y: 2 * stripH + pad / 2, width: tile, height: tile))
+        for strip in 0..<2 {
+            var sx = x
+            for s in [64, 32, 16] {
+                let img = NSImage(cgImage: render(s * 2, entry.1), size: NSSize(width: s, height: s))
+                img.draw(in: NSRect(x: sx, y: strip * stripH + (stripH - s) / 2, width: s, height: s))
+                sx += s + 28
+            }
         }
-        let label = NSAttributedString(string: entry.0, attributes: [.font: NSFont.boldSystemFont(ofSize: 26), .foregroundColor: NSColor.black])
-        label.draw(at: NSPoint(x: x + 230, y: pad + labelH + 10))
     }
     sheet.unlockFocus()
     let rep = NSBitmapImageRep(data: sheet.tiffRepresentation!)!
