@@ -120,3 +120,56 @@ enum AppearanceSelfCheck {
         NSApp.terminate(nil)
     }
 }
+
+/// `TokenBar --debug-glass`: renders the panel at 0/50/100% transparency in
+/// light and dark over a colourful backdrop. The glass blur itself is drawn
+/// by the window server and is not in these pictures; the backing fill and
+/// the content are.
+@MainActor
+enum GlassSelfCheck {
+    static func run() async {
+        let model = AppModel()
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(1))
+            if model.snapshot.scannedAt != .distantPast, case .loaded? = model.quotas[.claude] { break }
+        }
+        try? await Task.sleep(for: .seconds(2))
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        let saved = model.glassTransparency
+        for dark in [false, true] {
+            for t in [0.0, 0.5, 1.0] {
+                model.glassTransparency = t
+                let backdrop = ZStack {
+                    LinearGradient(colors: [.orange, .pink, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    ForEach(0..<6) { i in
+                        Text("背景 BACKDROP").font(.system(size: 40, weight: .black)).foregroundStyle(.white.opacity(0.6))
+                            .offset(y: CGFloat(i * 130 - 330)).rotationEffect(.degrees(-12))
+                    }
+                }
+                let root = PanelRoot()
+                    .padding(20)
+                    .background(backdrop)
+                    .environment(model)
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                let hosting = NSHostingView(rootView: root)
+                hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 412, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = hosting
+                hosting.layoutSubtreeIfNeeded()
+                window.setContentSize(hosting.fittingSize)
+                window.orderFrontRegardless()
+                try? await Task.sleep(for: .milliseconds(800))
+                if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                    let url = desktop.appendingPathComponent("token-bar-glass-\(Int(t * 100))-\(dark ? "dark" : "light").png")
+                    try? rep.representation(using: .png, properties: [:])?.write(to: url)
+                    print("glass: wrote \(url.lastPathComponent)")
+                }
+                window.orderOut(nil)
+            }
+        }
+        model.glassTransparency = saved // leave the user's setting as it was
+        NSApp.terminate(nil)
+    }
+}

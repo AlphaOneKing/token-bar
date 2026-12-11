@@ -86,6 +86,14 @@ final class AppModel {
         }
     }
 
+    /// Also show a Dock icon (off: menu bar only).
+    var showInDock: Bool = UserDefaults.standard.bool(forKey: DockPresence.key) {
+        didSet {
+            UserDefaults.standard.set(showInDock, forKey: DockPresence.key)
+            DockPresence.apply(showInDock)
+        }
+    }
+
     /// 0 = solid … 1 = clear.
     var glassTransparency: Double = (UserDefaults.standard.object(forKey: "glassTransparency") as? Double) ?? GlassTransparency.defaultValue {
         didSet { UserDefaults.standard.set(glassTransparency, forKey: "glassTransparency") }
