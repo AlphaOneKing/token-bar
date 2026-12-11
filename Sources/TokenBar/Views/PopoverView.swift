@@ -6,6 +6,21 @@ import TokenBarCore
 struct PopoverView: View {
     @Environment(AppModel.self) private var model
     @StateWrapper private var contentHeight: CGFloat = 400
+    @StateWrapper private var scroll = ScrollMetrics()
+    @StateWrapper private var indicatorVisible = false
+    @StateWrapper private var hideTask: Task<Void, Never>?
+
+    /// Shows the indicator, then fades it out a second after scrolling stops.
+    private func showIndicator() {
+        guard scroll.isScrollable else { return }
+        withAnimation(.easeOut(duration: 0.15)) { indicatorVisible = true }
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.4)) { indicatorVisible = false }
+        }
+    }
 
     var body: some View {
         // The switcher stays at the top and the footer at the bottom; the
@@ -30,15 +45,37 @@ struct PopoverView: View {
                     }
                 }
                 .padding(.vertical, 1)
+                // The cards keep their inset; the scroll area itself reaches
+                // the window edge so the indicator has a gutter of its own.
+                .padding(.horizontal, 14)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
-            .scrollIndicators(.automatic)
+            // The system scroller would sit on top of the cards; ours lives
+            // in the right-hand margin instead.
+            .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
+                ScrollMetrics(offset: geo.contentOffset.y, content: geo.contentSize.height, visible: geo.containerSize.height)
+            } action: { _, metrics in
+                scroll = metrics
+            }
             .onScrollPhaseChange { _, phase in
-                if phase != .idle { model.hover.close() }
+                if phase != .idle {
+                    model.hover.close()
+                    showIndicator()
+                }
+            }
+            .mask { EdgeFadeMask(top: scroll.canScrollUp, bottom: scroll.canScrollDown) }
+            .overlay(alignment: .topTrailing) {
+                ScrollIndicator(metrics: scroll, visible: indicatorVisible)
+                    .padding(.trailing, 5)
+                    .onHover { inside in
+                        if inside { showIndicator() }
+                    }
             }
             // As tall as the content, up to what the screen allows.
             .frame(height: min(contentHeight, model.scrollAreaMaxHeight))
+            .padding(.horizontal, -14)
             if !model.showingSettings {
                 FooterBar()
             }
@@ -356,5 +393,64 @@ struct NoAgentsView: View {
             }
         }
         .glassCard()
+    }
+}
+
+/// Scroll position of the popover's middle section.
+struct ScrollMetrics: Equatable {
+    var offset: CGFloat = 0
+    var content: CGFloat = 0
+    var visible: CGFloat = 0
+
+    var isScrollable: Bool { content > visible + 1 }
+    var canScrollUp: Bool { isScrollable && offset > 1 }
+    var canScrollDown: Bool { isScrollable && offset < content - visible - 1 }
+
+    /// Thumb position and length, as fractions of the track.
+    var thumb: (start: CGFloat, length: CGFloat) {
+        guard isScrollable, content > 0 else { return (0, 1) }
+        let length = max(0.08, visible / content)
+        let progress = min(1, max(0, offset / (content - visible)))
+        return (progress * (1 - length), length)
+    }
+}
+
+/// A thin capsule in the right margin, outside the cards.
+struct ScrollIndicator: View {
+    let metrics: ScrollMetrics
+    let visible: Bool
+    /// For the --debug-scroll pictures.
+    static let alwaysShow = CommandLine.arguments.contains("--debug-scroll")
+
+    var body: some View {
+        GeometryReader { proxy in
+            let track = proxy.size.height - 8
+            let thumb = metrics.thumb
+            Capsule()
+                .fill(Color.primary.opacity(0.35))
+                .frame(width: 3, height: max(24, track * thumb.length))
+                .offset(y: 4 + track * thumb.start)
+        }
+        .frame(width: 4)
+        .opacity((visible || Self.alwaysShow) && metrics.isScrollable ? 1 : 0)
+        .allowsHitTesting(metrics.isScrollable)
+    }
+}
+
+/// Fades the top or bottom edge when there is more to scroll that way.
+struct EdgeFadeMask: View {
+    let top: Bool
+    let bottom: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(top ? 0 : 1), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 18)
+            Rectangle().fill(.black)
+            LinearGradient(colors: [.black, .black.opacity(bottom ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 18)
+        }
+        .animation(.easeOut(duration: 0.2), value: top)
+        .animation(.easeOut(duration: 0.2), value: bottom)
     }
 }

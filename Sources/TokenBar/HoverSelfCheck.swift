@@ -197,16 +197,19 @@ enum ScrollSelfCheck {
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: desktop.appendingPathComponent(name))
         }
-        snap("token-bar-scroll-preview.png")
-        // Scroll to the bottom with wheel events and take a second picture.
+        // Scroll to the middle and take a picture with the indicator.
         if let scroll = find(NSScrollView.self, in: view) {
             let clip = scroll.contentView
-            let bottom = NSPoint(x: 0, y: max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height))
-            clip.scroll(to: bottom)
+            let max = Swift.max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: 0, y: max / 2))
             scroll.reflectScrolledClipView(clip)
-            try? await Task.sleep(for: .milliseconds(500))
-            print("scroll: document=\(Int(scroll.documentView?.frame.height ?? 0)) visible=\(Int(clip.bounds.height)) scrolledTo=\(Int(clip.bounds.origin.y))")
-            snap("token-bar-scroll-preview-bottom.png")
+            try? await Task.sleep(for: .milliseconds(600))
+            print("scroll: document=\(Int(scroll.documentView?.frame.height ?? 0)) visible=\(Int(clip.bounds.height)) scrolledTo=\(Int(clip.bounds.origin.y)) systemScroller=\(scroll.hasVerticalScroller && !(scroll.verticalScroller?.isHidden ?? true)) scrollViewWidth=\(Int(scroll.frame.width)) panelWidth=\(Int(panel.frame.width))")
+            snap("token-bar-scroll-preview.png")
+            // The same with legacy ("always show") scroll bars.
+            scroll.scrollerStyle = .legacy
+            try? await Task.sleep(for: .milliseconds(400))
+            print("scroll: legacy style systemScroller=\(scroll.hasVerticalScroller && !(scroll.verticalScroller?.isHidden ?? true))")
         } else {
             print("scroll: no scroll view found")
         }
