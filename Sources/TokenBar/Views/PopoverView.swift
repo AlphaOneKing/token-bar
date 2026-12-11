@@ -113,7 +113,7 @@ struct AgentSwitcher: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(model.switcherAgents) { agent in
+            ForEach(model.visibleAgents) { agent in
                 tab(title: agent.shortName, kind: AgentIconKind(agent), tint: agent.tint,
                     usage: model.primaryUsedPercent(for: agent), target: .agent(agent))
             }

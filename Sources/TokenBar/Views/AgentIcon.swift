@@ -4,13 +4,12 @@ import TokenBarCore
 
 /// Which badge to draw: one agent, or the "全部" tile.
 enum AgentIconKind: String {
-    case claude, codex, gemini, antigravity, all
+    case claude, codex, antigravity, all
 
     init(_ agent: AgentID) {
         switch agent {
         case .claude: self = .claude
         case .codex: self = .codex
-        case .gemini: self = .gemini
         case .antigravity: self = .antigravity
         }
     }
@@ -27,7 +26,6 @@ enum AgentIconKind: String {
         switch self {
         case .claude: return (Color(red: 1.00, green: 0.63, blue: 0.47), Color(red: 0.84, green: 0.40, blue: 0.29))
         case .codex: return (Color(red: 0.30, green: 0.80, blue: 0.68), Color(red: 0.08, green: 0.49, blue: 0.45))
-        case .gemini: return (Color(red: 0.47, green: 0.64, blue: 1.00), Color(red: 0.53, green: 0.36, blue: 0.94))
         case .antigravity: return (Color(red: 0.40, green: 0.70, blue: 1.00), Color(red: 0.16, green: 0.42, blue: 0.90))
         case .all: return (Color(white: 0.62), Color(white: 0.42))
         }
@@ -40,7 +38,7 @@ enum AgentIconKind: String {
 
 /// Original line glyphs, drawn so they stay crisp at 12–16 pt. They are not
 /// the vendors' logos: a "C" around a dot for Claude, a shell prompt for
-/// Codex, twin rings for Gemini (the twins), four tiles for "全部".
+/// Codex, a rising arch for Antigravity, four tiles for "全部".
 struct AgentGlyph: View {
     let kind: AgentIconKind
     let size: CGFloat
@@ -66,15 +64,6 @@ struct AgentGlyph: View {
                     p.addLine(to: CGPoint(x: s * 0.74, y: s * 0.68))
                 }
                 .stroke(style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
-            case .gemini:
-                Circle()
-                    .stroke(lineWidth: line * 0.9)
-                    .frame(width: s * 0.40, height: s * 0.40)
-                    .offset(x: -s * 0.10)
-                Circle()
-                    .stroke(lineWidth: line * 0.9)
-                    .frame(width: s * 0.40, height: s * 0.40)
-                    .offset(x: s * 0.10)
             case .antigravity:
                 // An arch with a crossbar, rising like a launch.
                 Path { p in
@@ -104,7 +93,7 @@ struct AgentGlyph: View {
 }
 
 /// The icon for one agent. In order: a PNG/PDF the user put at
-/// ~/Library/Application Support/TokenBar/Icons/<claude|codex|gemini|all>.png,
+/// ~/Library/Application Support/TokenBar/Icons/<claude|codex|antigravity|all>.png,
 /// the icon of the vendor's app if it is installed on this Mac (read at run
 /// time, nothing is bundled), or an original drawn badge.
 ///
@@ -177,7 +166,7 @@ struct AgentIcon: View {
                 tile(.codex)
             }
             HStack(spacing: gap) {
-                tile(.gemini)
+                tile(.antigravity)
                 tile(.all)
             }
         }
@@ -222,14 +211,12 @@ enum InstalledAppIconStore {
         .claude: ["com.anthropic.claudefordesktop", "com.anthropic.claude"],
         // OpenAI's desktop app reports com.openai.codex on current builds.
         .codex: ["com.openai.codex", "com.openai.chat"],
-        .gemini: ["com.google.gemini", "com.google.GeminiMacOS", "com.google.Gemini"],
         .antigravity: ["com.google.antigravity"],
     ]
 
     static let appNames: [AgentIconKind: [String]] = [
         .claude: ["Claude.app"],
         .codex: ["Codex.app", "ChatGPT.app"],
-        .gemini: ["Gemini.app", "Google Gemini.app"],
         .antigravity: ["Antigravity.app"],
     ]
 
@@ -272,7 +259,6 @@ enum MonoGlyphStore {
     static let codexBarNames: [AgentIconKind: String] = [
         .claude: "ProviderIcon-claude",
         .codex: "ProviderIcon-codex",
-        .gemini: "ProviderIcon-gemini",
         .antigravity: "ProviderIcon-antigravity",
     ]
 

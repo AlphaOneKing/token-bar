@@ -14,10 +14,6 @@ public enum AccountReader {
             guard let json = readJSON(home.appendingPathComponent(".codex/auth.json")),
                   let token = (json["tokens"] as? [String: Any])?["id_token"] as? String else { return nil }
             return clean(jwtClaims(token)?["email"])
-        case .gemini:
-            // ~/.gemini/google_accounts.json → active
-            guard let json = readJSON(home.appendingPathComponent(".gemini/google_accounts.json")) else { return nil }
-            return clean(json["active"])
         case .antigravity:
             return nil // from Antigravity's own status answer, see AntigravityQuotaClient
         }

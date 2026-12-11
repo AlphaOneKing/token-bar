@@ -224,13 +224,9 @@ final class AppModel {
     private static func loadEnabledAgents() -> [AgentID] {
         let defaults = UserDefaults.standard
         // Agents added in a newer version start enabled.
-        let known = Set((defaults.array(forKey: Keys.knownAgents) as? [String]) ?? ["claude", "codex", "gemini"])
+        let known = Set((defaults.array(forKey: Keys.knownAgents) as? [String]) ?? ["claude", "codex"])
         defaults.set(AgentID.allCases.map(\.rawValue), forKey: Keys.knownAgents)
-        // Gemini CLI was taken out of an earlier version (the list then
-        // ended with Antigravity); whoever used that version had chosen not
-        // to see it, so it comes back hidden for them.
-        let geminiWasRemoved = known.contains("antigravity") && !known.contains("gemini")
-        let defaultAgents = AgentID.allCases.filter { !(geminiWasRemoved && $0 == .gemini) }
+        let defaultAgents = AgentID.allCases
         var agents = defaultAgents
         if let raw = defaults.array(forKey: Keys.enabledAgents) as? [String] {
             agents = raw.compactMap(AgentID.init(rawValue:))
@@ -280,18 +276,6 @@ final class AppModel {
                 self.refreshNow()
             }
         }
-    }
-
-    /// The switcher has room for four agent tabs plus 全部. With more, Gemini
-    /// CLI is left out while it has neither quota nor token records (it comes
-    /// back once there is data, and stays in settings).
-    var switcherAgents: [AgentID] {
-        var agents = visibleAgents
-        if agents.count > 4, agents.contains(.gemini), selection != .agent(.gemini) {
-            let hasQuota: Bool = { if case .loaded? = quotas[.gemini] { return true }; return false }()
-            if !hasQuota, snapshot.usage(for: .gemini).isEmpty { agents.removeAll { $0 == .gemini } }
-        }
-        return agents
     }
 
     var selectedAgents: [AgentID] {
@@ -566,8 +550,6 @@ final class AppModel {
                 }
                 info = try await CodexQuotaClient.fetch(credentials: credentials)
                 Task { await refreshCodexHistory(credentials) }
-            case .gemini:
-                info = try await GeminiQuotaClient.fetch()
             case .antigravity:
                 info = try await AntigravityQuotaClient.fetch()
             }
@@ -639,7 +621,6 @@ extension AgentID {
         switch self {
         case .claude: return "asterisk"
         case .codex: return "terminal"
-        case .gemini: return "sparkle"
         case .antigravity: return "triangle"
         }
     }
@@ -648,7 +629,6 @@ extension AgentID {
         switch self {
         case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .codex: return Color(red: 0.30, green: 0.72, blue: 0.62)
-        case .gemini: return Color(red: 0.45, green: 0.52, blue: 1.00)
         case .antigravity: return Color(red: 0.26, green: 0.56, blue: 0.96)
         }
     }

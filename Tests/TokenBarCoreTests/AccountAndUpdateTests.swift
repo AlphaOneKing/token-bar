@@ -8,17 +8,14 @@ struct AccountAndUpdateTests {
         let home = fm.temporaryDirectory.appendingPathComponent("tb-home-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: home) }
         try fm.createDirectory(at: home.appendingPathComponent(".codex"), withIntermediateDirectories: true)
-        try fm.createDirectory(at: home.appendingPathComponent(".gemini"), withIntermediateDirectories: true)
         try Data(#"{"oauthAccount":{"emailAddress":"user@example.com"}}"#.utf8).write(to: home.appendingPathComponent(".claude.json"))
         // A JWT whose payload is {"email":"codex@example.com"}.
         let payload = Data(#"{"email":"codex@example.com"}"#.utf8).base64EncodedString()
             .replacingOccurrences(of: "=", with: "").replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
         try Data("{\"tokens\":{\"id_token\":\"aGVhZA.\(payload).c2ln\"}}".utf8).write(to: home.appendingPathComponent(".codex/auth.json"))
-        try Data(#"{"active":"gem@example.com","old":[]}"#.utf8).write(to: home.appendingPathComponent(".gemini/google_accounts.json"))
 
         #expect(AccountReader.email(for: .claude, home: home) == "user@example.com")
         #expect(AccountReader.email(for: .codex, home: home) == "codex@example.com")
-        #expect(AccountReader.email(for: .gemini, home: home) == "gem@example.com")
         #expect(AccountReader.email(for: .antigravity, home: home) == nil)
         #expect(AccountReader.email(for: .claude, home: home.appendingPathComponent("missing")) == nil)
     }

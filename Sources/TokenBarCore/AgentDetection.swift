@@ -10,8 +10,6 @@ public enum AgentDetector {
             return ["\(h)/.claude/projects", "\(h)/.config/claude/projects"]
         case .codex:
             return ["\(h)/.codex/sessions", "\(h)/.codex/auth.json"]
-        case .gemini:
-            return ["\(h)/.gemini/tmp", "\(h)/.gemini/oauth_creds.json"]
         case .antigravity:
             return ["/Applications/Antigravity.app", "\(h)/Applications/Antigravity.app", "\(h)/.gemini/antigravity/conversations"]
         }
@@ -22,7 +20,6 @@ public enum AgentDetector {
         switch agent {
         case .claude: return "claude"
         case .codex: return "codex"
-        case .gemini: return "gemini"
         case .antigravity: return nil
         }
     }

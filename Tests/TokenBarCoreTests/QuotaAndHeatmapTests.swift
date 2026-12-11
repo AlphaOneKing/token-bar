@@ -34,14 +34,6 @@ struct QuotaAndHeatmapTests {
         #expect(info.plan == "Plus")
     }
 
-    @Test func geminiQuotaParsing() {
-        let body = json(#"{"buckets":[{"remainingFraction":0.9,"resetTime":"2026-12-09T00:00:00Z","modelId":"gemini-2.5-flash","tokenType":"REQUESTS"},{"remainingFraction":0.4,"resetTime":"2026-12-09T00:00:00Z","modelId":"gemini-2.5-pro","tokenType":"REQUESTS"},{"remainingFraction":0.6,"modelId":"gemini-2.5-pro","tokenType":"TOKENS"}]}"#)
-        let info = GeminiQuotaClient.parse(json: body, plan: nil)
-        #expect(info.windows.map(\.label) == ["2.5 Pro", "2.5 Flash"])
-        #expect(abs((info.windows[0].usedPercent) - (60)) < 0.001)
-        #expect(abs((info.windows[1].usedPercent) - (10)) < 0.001)
-    }
-
     @Test func windowLabels() {
         #expect(QuotaWindow.label(minutes: 300) == "5 小时")
         #expect(QuotaWindow.label(minutes: 10_080) == "每周")
@@ -96,45 +88,6 @@ struct QuotaAndHeatmapTests {
         let model = HeatmapBuilder.build(values: values, mode: .cumulative, weeks: 3, today: today, calendar: calendar)
         let heights = model.columns.map { $0.cells.filter { $0.level > 0 }.count }
         #expect(heights == [4, 4, 7])
-    }
-}
-
-struct GeminiOAuthClientLocatorTests {
-    @Test func findsClientInBundleChunk() throws {
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("tokenbar-gemini-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: root) }
-        let package = root.appendingPathComponent("lib/node_modules/@google/gemini-cli")
-        try fm.createDirectory(at: package.appendingPathComponent("bundle"), withIntermediateDirectories: true)
-        try Data(#"{"name":"@google/gemini-cli","version":"0.0.0"}"#.utf8).write(to: package.appendingPathComponent("package.json"))
-        try Data("#!/usr/bin/env node\nimport './chunk.js';\n".utf8).write(to: package.appendingPathComponent("bundle/gemini.js"))
-        try Data(#"var a=1;var OAUTH_CLIENT_ID = "123-abc.apps.example.com";var OAUTH_CLIENT_SECRET = 'SECRET-x_1';"#.utf8)
-            .write(to: package.appendingPathComponent("bundle/chunk.js"))
-        // bin/gemini -> ../lib/node_modules/@google/gemini-cli/bundle/gemini.js, like npm and Homebrew.
-        try fm.createDirectory(at: root.appendingPathComponent("bin"), withIntermediateDirectories: true)
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("bin/gemini").path,
-                                  withDestinationPath: "../lib/node_modules/@google/gemini-cli/bundle/gemini.js")
-
-        let found = GeminiOAuthClientLocator.locateInstall(binaryPaths: [root.appendingPathComponent("bin/gemini").path])
-        #expect(found?.client.id == "123-abc.apps.example.com")
-        #expect(found?.client.secret == "SECRET-x_1")
-        #expect(found?.packageRoot.resolvingSymlinksInPath().path == package.resolvingSymlinksInPath().path)
-
-        // Walking up from a binary outside the package finds it through lib/node_modules.
-        let viaPrefix = GeminiOAuthClientLocator.packageRoot(near: root.appendingPathComponent("bin/other"))
-        #expect(viaPrefix?.resolvingSymlinksInPath().path == package.resolvingSymlinksInPath().path)
-
-        #expect(GeminiOAuthClientLocator.locate(environment: ["GEMINI_OAUTH_CLIENT_ID": "env-id", "GEMINI_OAUTH_CLIENT_SECRET": "env-secret"])?.id == "env-id")
-        #expect(GeminiOAuthClientLocator.locateInstall(binaryPaths: [root.appendingPathComponent("missing").path]) == nil)
-    }
-}
-
-extension GeminiOAuthClientLocatorTests {
-    @Test func notOnboardedMessageNamesTheReason() {
-        let load: [String: Any] = ["ineligibleTiers": [["tierId": "free-tier", "reasonCode": "UNSUPPORTED_CLIENT"]], "allowedTiers": []]
-        let message = GeminiQuotaClient.notOnboardedMessage(load)
-        #expect(message.contains("没开通 Gemini Code Assist"))
-        #expect(message.contains("free-tier: UNSUPPORTED_CLIENT"))
     }
 }
 
