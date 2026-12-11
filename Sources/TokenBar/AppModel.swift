@@ -136,6 +136,17 @@ final class AppModel {
 
     @ObservationIgnored let hover = HoverDetailController()
 
+    /// Tallest the panel may be on this screen (set when it opens).
+    var panelMaxHeight: CGFloat = .infinity
+    /// The popover's laid-out height.
+    @ObservationIgnored var popoverHeight: CGFloat = 0
+
+    /// Room for the scrolling middle: the panel limit minus the pinned
+    /// switcher, footer and padding (about 130 pt together).
+    var scrollAreaMaxHeight: CGFloat {
+        panelMaxHeight.isFinite ? max(200, panelMaxHeight - 130) : .infinity
+    }
+
     // MARK: UI state
 
     var heatmapMode: HeatmapMode = .daily {

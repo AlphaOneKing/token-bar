@@ -173,3 +173,50 @@ enum GlassSelfCheck {
         NSApp.terminate(nil)
     }
 }
+
+/// `TOKENBAR_SCREEN_HEIGHT=700 TokenBar --debug-scroll`: opens the real
+/// panel on a simulated short screen, scrolls it, and saves pictures.
+@MainActor
+enum ScrollSelfCheck {
+    static func run() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        guard let status = AppDelegate.shared?.status else { return }
+        let model = status.model
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(1))
+            if model.snapshot.scannedAt != .distantPast, case .loaded? = model.quotas[.claude] { break }
+        }
+        try? await Task.sleep(for: .seconds(2))
+        status.show()
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let panel = model.hover.hostWindow, let view = panel.contentView else { print("scroll: no panel"); NSApp.terminate(nil); return }
+        print("scroll: limit=\(Int(model.panelMaxHeight)) panel=\(NSStringFromRect(panel.frame)) content=\(Int(model.popoverHeight))")
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        func snap(_ name: String) {
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: desktop.appendingPathComponent(name))
+        }
+        snap("token-bar-scroll-preview.png")
+        // Scroll to the bottom with wheel events and take a second picture.
+        if let scroll = find(NSScrollView.self, in: view) {
+            let clip = scroll.contentView
+            let bottom = NSPoint(x: 0, y: max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height))
+            clip.scroll(to: bottom)
+            scroll.reflectScrolledClipView(clip)
+            try? await Task.sleep(for: .milliseconds(500))
+            print("scroll: document=\(Int(scroll.documentView?.frame.height ?? 0)) visible=\(Int(clip.bounds.height)) scrolledTo=\(Int(clip.bounds.origin.y))")
+            snap("token-bar-scroll-preview-bottom.png")
+        } else {
+            print("scroll: no scroll view found")
+        }
+        status.close()
+        NSApp.terminate(nil)
+    }
+
+    static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        if let hit = view as? T { return hit }
+        for sub in view.subviews { if let hit = find(type, in: sub) { return hit } }
+        return nil
+    }
+}

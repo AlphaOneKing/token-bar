@@ -5,30 +5,47 @@ import TokenBarCore
 /// The window that opens from the menu bar icon.
 struct PopoverView: View {
     @Environment(AppModel.self) private var model
+    @StateWrapper private var contentHeight: CGFloat = 400
 
     var body: some View {
+        // The switcher stays at the top and the footer at the bottom; the
+        // rest scrolls when the screen is too short to show it all.
         VStack(alignment: .leading, spacing: 10) {
-            if model.showingSettings {
-                SettingsPanel()
-            } else {
-                switch model.switcherLayout {
-                case .empty:
-                    NoAgentsView()
-                case .single:
-                    QuotaSection()
-                    StatTiles()
-                    HeatmapCard()
-                case .tabs:
-                    AgentSwitcher()
-                    QuotaSection()
-                    StatTiles()
-                    HeatmapCard()
+            if !model.showingSettings, case .tabs = model.switcherLayout {
+                AgentSwitcher()
+            }
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if model.showingSettings {
+                        SettingsPanel()
+                    } else {
+                        switch model.switcherLayout {
+                        case .empty:
+                            NoAgentsView()
+                        case .single, .tabs:
+                            QuotaSection()
+                            StatTiles()
+                            HeatmapCard()
+                        }
+                    }
                 }
+                .padding(.vertical, 1)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .scrollIndicators(.automatic)
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollPhaseChange { _, phase in
+                if phase != .idle { model.hover.close() }
+            }
+            // As tall as the content, up to what the screen allows.
+            .frame(height: min(contentHeight, model.scrollAreaMaxHeight))
+            if !model.showingSettings {
                 FooterBar()
             }
         }
         .padding(14)
         .frame(width: 372)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.popoverHeight = $0 }
         .background(HostWindowReader { window in
             if model.hover.hostWindow !== window { model.hover.hostWindow = window }
         })

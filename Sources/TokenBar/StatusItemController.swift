@@ -50,6 +50,7 @@ final class StatusItemController: NSObject {
 
     func show() {
         let panel = self.panel ?? makePanel()
+        model.panelMaxHeight = availableHeight()
         model.popoverOpened()
         NSApp.activate()
         position(panel)
@@ -98,6 +99,16 @@ final class StatusItemController: NSObject {
         self.panel = panel
         self.hosting = hosting
         return panel
+    }
+
+    /// From just under the menu bar to the bottom of the visible screen.
+    private func availableHeight() -> CGFloat {
+        let anchor = item.button?.window?.frame ?? NSRect(x: 200, y: (NSScreen.main?.frame.maxY ?? 900) - 24, width: 30, height: 24)
+        let screen = (item.button?.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        if let forced = ProcessInfo.processInfo.environment["TOKENBAR_SCREEN_HEIGHT"].flatMap(Double.init) {
+            return CGFloat(forced) - 30
+        }
+        return min(anchor.minY - 4, screen.maxY) - screen.minY - 8
     }
 
     /// Under the menu bar item, top edge fixed, kept on screen.

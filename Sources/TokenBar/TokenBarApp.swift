@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.shared = self
         // Menu bar only unless "在 Dock 中显示" is on.
         DockPresence.apply(UserDefaults.standard.bool(forKey: DockPresence.key))
-        let selfCheck = CommandLine.arguments.contains { $0.hasPrefix("--debug-") && $0 != "--debug-dock" }
+        let selfCheck = CommandLine.arguments.contains { $0.hasPrefix("--debug-") && $0 != "--debug-dock" && $0 != "--debug-scroll" }
         if !selfCheck { status = StatusItemController(model: AppModel()) }
         if CommandLine.arguments.contains("--debug-hover") {
             Task { @MainActor in await HoverSelfCheck.run() }
@@ -19,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if CommandLine.arguments.contains("--debug-glass") {
             Task { @MainActor in await GlassSelfCheck.run() }
+        }
+        if CommandLine.arguments.contains("--debug-scroll") {
+            Task { @MainActor in await ScrollSelfCheck.run() }
         }
         if CommandLine.arguments.contains("--debug-dock") {
             Task { @MainActor in await DockPresence.selfCheck() }
