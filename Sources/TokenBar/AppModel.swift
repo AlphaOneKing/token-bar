@@ -158,6 +158,7 @@ final class AppModel {
 
     private let scanner = UsageScanner()
     @ObservationIgnored private var usageTimer: Timer?
+    @ObservationIgnored private var detectTimer: Timer?
     @ObservationIgnored private var quotaTimer: Timer?
     @ObservationIgnored private var claudeCredentials: ClaudeCredentials?
     @ObservationIgnored private var quotaInFlight: Set<AgentID> = []
@@ -180,6 +181,7 @@ final class AppModel {
         fixSelection()
         startTimers()
         refreshNow()
+        redetectAgents()
     }
 
     private static func loadEnabledAgents() -> [AgentID] {
@@ -187,14 +189,22 @@ final class AppModel {
         // Agents added in a newer version start enabled.
         let known = Set((defaults.array(forKey: Keys.knownAgents) as? [String]) ?? ["claude", "codex", "gemini"])
         defaults.set(AgentID.allCases.map(\.rawValue), forKey: Keys.knownAgents)
-        guard let raw = defaults.array(forKey: Keys.enabledAgents) as? [String] else {
-            return AgentID.allCases
+        // Gemini CLI was taken out of an earlier version (the list then
+        // ended with Antigravity); whoever used that version had chosen not
+        // to see it, so it comes back hidden for them.
+        let geminiWasRemoved = known.contains("antigravity") && !known.contains("gemini")
+        let defaultAgents = AgentID.allCases.filter { !(geminiWasRemoved && $0 == .gemini) }
+        var agents = defaultAgents
+        if let raw = defaults.array(forKey: Keys.enabledAgents) as? [String] {
+            agents = raw.compactMap(AgentID.init(rawValue:))
+            for agent in defaultAgents where !known.contains(agent.rawValue) && !agents.contains(agent) {
+                agents.append(agent)
+            }
         }
-        var agents = raw.compactMap(AgentID.init(rawValue:))
-        for agent in AgentID.allCases where !known.contains(agent.rawValue) && !agents.contains(agent) {
-            agents.append(agent)
-        }
-        return agents.isEmpty ? AgentID.allCases : agents
+        // Saved right away: knownAgents now lists every agent, so the
+        // migration above cannot be worked out again on the next launch.
+        defaults.set(agents.map(\.rawValue), forKey: Keys.enabledAgents)
+        return agents
     }
 
     private static func loadFeeOverrides() -> [AgentID: Double] {
@@ -210,8 +220,40 @@ final class AppModel {
 
     // MARK: Derived values
 
+    /// Agents found on this Mac (re-checked at launch and every 5 minutes).
+    private(set) var detectedAgents: Set<AgentID> = Set(AgentID.allCases.filter { agent in
+        AgentDetector.markers(for: agent, home: HomeDirectory.url).contains { FileManager.default.fileExists(atPath: $0) }
+    })
+
+    /// Detected and switched on in settings.
     var visibleAgents: [AgentID] {
-        AgentID.allCases.filter { enabledAgents.contains($0) }
+        AgentID.allCases.filter { enabledAgents.contains($0) && detectedAgents.contains($0) }
+    }
+
+    var switcherLayout: SwitcherLayout { SwitcherLayout.of(visibleAgents) }
+
+    func redetectAgents() {
+        Task.detached(priority: .utility) {
+            let found = AgentDetector.detect(commandsOnPath: AgentDetector.lookUpCommands())
+            await MainActor.run {
+                guard found != self.detectedAgents else { return }
+                self.detectedAgents = found
+                self.fixSelection()
+                self.refreshNow()
+            }
+        }
+    }
+
+    /// The switcher has room for four agent tabs plus 全部. With more, Gemini
+    /// CLI is left out while it has neither quota nor token records (it comes
+    /// back once there is data, and stays in settings).
+    var switcherAgents: [AgentID] {
+        var agents = visibleAgents
+        if agents.count > 4, agents.contains(.gemini), selection != .agent(.gemini) {
+            let hasQuota: Bool = { if case .loaded? = quotas[.gemini] { return true }; return false }()
+            if !hasQuota, snapshot.usage(for: .gemini).isEmpty { agents.removeAll { $0 == .gemini } }
+        }
+        return agents
     }
 
     var selectedAgents: [AgentID] {
@@ -415,13 +457,13 @@ final class AppModel {
     func setAgent(_ agent: AgentID, enabled: Bool) {
         if enabled {
             if !enabledAgents.contains(agent) { enabledAgents.append(agent) }
-        } else if enabledAgents.count > 1 {
+        } else {
             enabledAgents.removeAll { $0 == agent }
         }
     }
 
     private func fixSelection() {
-        if case .agent(let agent) = selection, !enabledAgents.contains(agent) {
+        if case .agent(let agent) = selection, !visibleAgents.contains(agent) {
             selection = visibleAgents.first.map { Selection.agent($0) } ?? Selection.all
         }
         if case .all = selection, visibleAgents.count < 2, let only = visibleAgents.first {
@@ -435,6 +477,10 @@ final class AppModel {
         usageTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refreshUsage() }
         }
+        detectTimer?.invalidate()
+        detectTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.redetectAgents() }
+        }
         quotaTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(quotaIntervalMinutes * 60), repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshQuotas() }
         }
@@ -443,7 +489,7 @@ final class AppModel {
     func refreshUsage() async {
         guard !isScanning else { return }
         isScanning = true
-        let agents = Set(enabledAgents)
+        let agents = Set(visibleAgents)
         let result = await scanner.scan(agents: agents)
         localSnapshot = result
         snapshot = result.applying(codexHistory)
@@ -456,7 +502,7 @@ final class AppModel {
 
     func refreshQuotas() {
         lastQuotaRefresh = Date()
-        for agent in enabledAgents {
+        for agent in visibleAgents {
             Task { await refreshQuota(agent) }
         }
     }
@@ -482,6 +528,8 @@ final class AppModel {
                 }
                 info = try await CodexQuotaClient.fetch(credentials: credentials)
                 Task { await refreshCodexHistory(credentials) }
+            case .gemini:
+                info = try await GeminiQuotaClient.fetch()
             case .antigravity:
                 info = try await AntigravityQuotaClient.fetch()
             }
@@ -553,6 +601,7 @@ extension AgentID {
         switch self {
         case .claude: return "asterisk"
         case .codex: return "terminal"
+        case .gemini: return "sparkle"
         case .antigravity: return "triangle"
         }
     }
@@ -561,6 +610,7 @@ extension AgentID {
         switch self {
         case .claude: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .codex: return Color(red: 0.30, green: 0.72, blue: 0.62)
+        case .gemini: return Color(red: 0.45, green: 0.52, blue: 1.00)
         case .antigravity: return Color(red: 0.26, green: 0.56, blue: 0.96)
         }
     }

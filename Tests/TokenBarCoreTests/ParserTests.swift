@@ -91,4 +91,33 @@ struct ParserTests {
         #expect(result.records[0].tokens == TokenCounts(input: 100, output: 50, cacheRead: 600, cacheWrite: 300, reasoning: 10))
         #expect(result.records[0].tokens.total == 1050)
     }
+
+    // MARK: Gemini
+
+    @Test func geminiSingleDocument() {
+        let json = #"""
+        {"sessionId":"abc","projectHash":"h","startTime":"2026-12-01T09:00:00.000Z","messages":[
+         {"id":"u1","timestamp":"2026-12-01T09:00:00.000Z","type":"user","content":"hi"},
+         {"id":"g1","timestamp":"2026-12-01T09:00:03.000Z","type":"gemini","content":"yo","model":"gemini-2.5-pro","tokens":{"input":1000,"output":50,"cached":600,"thoughts":20,"tool":0,"total":1070}}
+        ]}
+        """#
+        let records = GeminiLogParser.parse(data: Data(json.utf8), sessionHint: "session-x", fallbackDate: Date(), calendar: utc)
+        #expect(records.count == 1)
+        #expect(records[0].tokens == TokenCounts(input: 400, output: 70, cacheRead: 600, reasoning: 20))
+        #expect(records[0].tokens.total == 1070)
+        #expect(records[0].model == "gemini-2.5-pro")
+    }
+
+    @Test func geminiJSONLSnapshotsCountEachMessageOnce() {
+        let g1 = #"{"id":"g1","timestamp":"2026-12-01T09:00:03.000Z","type":"gemini","model":"gemini-2.5-flash","tokens":{"input":100,"output":10,"cached":0,"thoughts":0,"tool":0,"total":110}}"#
+        let g2 = #"{"id":"g2","timestamp":"2026-12-01T09:01:03.000Z","type":"gemini","model":"gemini-2.5-flash","tokens":{"input":200,"output":20,"cached":50,"thoughts":5,"tool":0,"total":225}}"#
+        let lines = [
+            #"{"sessionId":"abc","projectHash":"h","startTime":"2026-12-01T09:00:00.000Z"}"#,
+            #"{"$set":{"messages":[\#(g1)]}}"#,
+            #"{"$set":{"messages":[\#(g1),\#(g2)]}}"#,
+        ]
+        let records = GeminiLogParser.parse(data: data(lines), sessionHint: "session-x", fallbackDate: Date(), calendar: utc)
+        #expect(records.count == 2)
+        #expect(records.reduce(0) { $0 + $1.tokens.total } == 335)
+    }
 }

@@ -23,11 +23,30 @@ struct SettingsPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("显示哪些 agent").font(.subheadline.weight(.semibold))
                 ForEach(AgentID.allCases) { agent in
-                    Toggle(agent.displayName, isOn: Binding(
-                        get: { model.enabledAgents.contains(agent) },
-                        set: { model.setAgent(agent, enabled: $0) }
-                    ))
+                    let detected = model.detectedAgents.contains(agent)
+                    HStack(spacing: 8) {
+                        AgentIcon(agent, size: 14)
+                        Text(agent.displayName)
+                        Text(detected ? "已检测到" : "未检测到")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(detected ? Color.green : Color.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill((detected ? Color.green : Color.secondary).opacity(0.12)))
+                        Spacer()
+                        Toggle("显示", isOn: Binding(
+                            get: { model.enabledAgents.contains(agent) },
+                            set: { model.setAgent(agent, enabled: $0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .disabled(!detected)
+                    }
                 }
+                Text("只显示本机检测到的 agent；新装的工具几分钟内会自动出现。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .glassCard()
 

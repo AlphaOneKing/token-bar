@@ -11,10 +11,19 @@ struct PopoverView: View {
             if model.showingSettings {
                 SettingsPanel()
             } else {
-                AgentSwitcher()
-                QuotaSection()
-                StatTiles()
-                HeatmapCard()
+                switch model.switcherLayout {
+                case .empty:
+                    NoAgentsView()
+                case .single:
+                    QuotaSection()
+                    StatTiles()
+                    HeatmapCard()
+                case .tabs:
+                    AgentSwitcher()
+                    QuotaSection()
+                    StatTiles()
+                    HeatmapCard()
+                }
                 FooterBar()
             }
         }
@@ -45,7 +54,7 @@ struct AgentSwitcher: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(model.visibleAgents) { agent in
+            ForEach(model.switcherAgents) { agent in
                 tab(title: agent.shortName, kind: AgentIconKind(agent), tint: agent.tint,
                     usage: model.primaryUsedPercent(for: agent), target: .agent(agent))
             }
@@ -311,5 +320,24 @@ struct AdjustableGlass<S: Shape>: ViewModifier {
 extension View {
     func tbGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         modifier(AdjustableGlass(shape: shape, tint: tint))
+    }
+}
+
+/// Shown when none of the supported agents is found on this Mac.
+struct NoAgentsView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("没有检测到支持的 agent").font(.headline)
+            Text("Token bar 支持以下工具，装好并用过一次后会自动出现：")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(AgentID.allCases) { agent in
+                HStack(spacing: 8) {
+                    AgentIcon(agent, size: 16)
+                    Text(agent.displayName).font(.system(size: 12, weight: .medium))
+                }
+            }
+        }
+        .glassCard()
     }
 }

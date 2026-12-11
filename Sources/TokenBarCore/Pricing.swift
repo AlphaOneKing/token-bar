@@ -269,7 +269,7 @@ public enum SubscriptionFees {
             if plan.contains("go") { return 8 }
             if plan.contains("pro") { return 100 }
             return nil
-        case .antigravity:
+        case .gemini, .antigravity:
             return nil
         }
     }

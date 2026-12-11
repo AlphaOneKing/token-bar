@@ -7,7 +7,7 @@ import TokenBarCore
 //   swift run tokenbar-cli            # last 14 days + quotas
 //   swift run tokenbar-cli 30         # last 30 days
 //   swift run tokenbar-cli --no-quota # skip the network calls
-//   swift run tokenbar-cli --only codex    # one agent (claude, codex, antigravity)
+//   swift run tokenbar-cli --only codex    # one agent (claude, codex, gemini, antigravity)
 //   swift run tokenbar-cli --local-only    # Codex from this Mac's logs only
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -157,6 +157,19 @@ if !skipQuota {
             printQuota(try await AntigravityQuotaClient.fetch())
         } catch {
             print("Antigravity：\(error.localizedDescription)")
+        }
+    }
+    if onlyAgents.contains(.gemini) {
+        // Only the install path is printed, never the client values.
+        if let install = GeminiOAuthClientLocator.locateInstall() {
+            print("Gemini CLI 安装：\(install.packageRoot.path)（找到了 OAuth 客户端）")
+        } else {
+            print("Gemini CLI 安装：没找到 OAuth 客户端")
+        }
+        do {
+            printQuota(try await GeminiQuotaClient.fetch())
+        } catch {
+            print("Gemini CLI：\(error.localizedDescription)")
         }
     }
 }
