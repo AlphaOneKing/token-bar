@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--debug-appearance") {
             Task { @MainActor in await AppearanceSelfCheck.run() }
         }
+        if CommandLine.arguments.contains("--debug-claude") {
+            Task { @MainActor in await ClaudeLoginSelfCheck.run() }
+        }
         if CommandLine.arguments.contains("--debug-glass") {
             Task { @MainActor in await GlassSelfCheck.run() }
         }

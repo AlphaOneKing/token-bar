@@ -297,3 +297,34 @@ enum UISelfCheck {
         NSApp.terminate(nil)
     }
 }
+
+/// `TokenBar --debug-claude`: loads the Claude quota, opens the popover and
+/// refreshes several times, and reports how often the login was read and
+/// whether the password-asking keychain API was ever used.
+@MainActor
+enum ClaudeLoginSelfCheck {
+    static func run() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let model = AppModel()
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .seconds(1))
+            if case .loaded? = model.quotas[.claude] { break }
+            if case .failed? = model.quotas[.claude] { break }
+        }
+        func state() -> String {
+            switch model.quotas[.claude] ?? .idle {
+            case .loaded: return "loaded"
+            case .failed(let m): return "failed(\(m))"
+            default: return "pending"
+            }
+        }
+        print("claude: first load \(state()) reads=\(ClaudeCredentialStore.reads)")
+        for i in 1...4 {
+            model.popoverOpened()
+            model.refreshNow()
+            try? await Task.sleep(for: .seconds(4))
+            print("claude: refresh \(i) \(state()) reads=\(ClaudeCredentialStore.reads)")
+        }
+        NSApp.terminate(nil)
+    }
+}

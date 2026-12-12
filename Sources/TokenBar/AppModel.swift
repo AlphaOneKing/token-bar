@@ -198,6 +198,9 @@ final class AppModel {
     @ObservationIgnored private var detectTimer: Timer?
     @ObservationIgnored private var quotaTimer: Timer?
     @ObservationIgnored private var claudeCredentials: ClaudeCredentials?
+    @ObservationIgnored private var claudeCredentialsReadAt: Date?
+    @ObservationIgnored private var claudeCredentialsRejected = false
+    @ObservationIgnored private var keychainAPIUsed = false
     @ObservationIgnored private var quotaInFlight: Set<AgentID> = []
     @ObservationIgnored private var lastQuotaRefresh: Date?
     @ObservationIgnored private var revertingLoginItem = false
@@ -563,7 +566,8 @@ final class AppModel {
                 backoffUntil[agent] = Date().addingTimeInterval(wait)
             }
             if agent == .claude, let quotaError = error as? QuotaError, case .expired = quotaError {
-                claudeCredentials = nil
+                // Rejected by the API (or expired): read again, but not on every tick.
+                claudeCredentialsRejected = !(claudeCredentials?.isExpired ?? true)
             }
             if agent == .codex, let limits = snapshot.codexLogRateLimits {
                 quotas[agent] = .loaded(limits.quotaInfo())
@@ -587,14 +591,25 @@ final class AppModel {
         snapshot = localSnapshot.applying(history)
     }
 
+    /// Claude Code's login, from memory when possible. The store is read
+    /// again only when CredentialRefreshPolicy says so, and through the
+    /// `security` tool, which needs no password dialog. The keychain API
+    /// (which can ask) is tried at most once per launch, as a fallback.
     private func loadClaudeCredentials() async throws -> ClaudeCredentials {
-        if let cached = claudeCredentials, !cached.isExpired { return cached }
-        // The keychain read can show a system prompt, so keep it off the main thread.
-        let loaded = await Task.detached { ClaudeCredentialStore.load() }.value
-        guard let credentials = loaded else {
+        if CredentialRefreshPolicy.needsRead(cached: claudeCredentials, rejected: claudeCredentialsRejected, lastRead: claudeCredentialsReadAt) {
+            let allowAPI = !keychainAPIUsed
+            let loaded = await Task.detached { ClaudeCredentialStore.load(allowKeychainAPI: allowAPI) }.value
+            if loaded == nil { keychainAPIUsed = true }
+            claudeCredentialsReadAt = Date()
+            claudeCredentialsRejected = false
+            if let loaded { claudeCredentials = loaded }
+        }
+        guard let credentials = claudeCredentials else {
             throw QuotaError.notLoggedIn("没有找到 Claude Code 的登录信息，先在终端运行一次 claude 登录")
         }
-        claudeCredentials = credentials
+        if credentials.isExpired {
+            throw QuotaError.expired("等待 Claude Code 刷新登录：打开一次 Claude Code 就会自动续期")
+        }
         return credentials
     }
 

@@ -48,9 +48,24 @@ public struct ClaudeCredentials: Sendable {
 public enum ClaudeCredentialStore {
     public static let keychainService = "Claude Code-credentials"
 
-    public static func load(home: URL = HomeDirectory.url) -> ClaudeCredentials? {
+    /// `allowKeychainAPI`: whether the direct keychain API may be tried when
+    /// the `security` tool fails. That API asks the user for permission
+    /// whenever this build is not on the item's access list, so callers
+    /// allow it rarely.
+    /// How many times the store was read, and by which route (for checks).
+    nonisolated(unsafe) public static var reads = (securityTool: 0, keychainAPI: 0)
+
+    public static func load(home: URL = HomeDirectory.url, allowKeychainAPI: Bool = false) -> ClaudeCredentials? {
         #if canImport(Security)
-        if let data = Keychain.genericPassword(service: keychainService),
+        reads.securityTool += 1
+        // Claude Code stores and reads this item with /usr/bin/security,
+        // which is therefore already allowed to read it: no dialog, whatever
+        // Token bar's own signature is.
+        if let data = securityTool(service: keychainService), let credentials = ClaudeCredentials.parse(data) {
+            return credentials
+        }
+        if allowKeychainAPI { reads.keychainAPI += 1 }
+        if allowKeychainAPI, let data = Keychain.genericPassword(service: keychainService),
            let credentials = ClaudeCredentials.parse(data) {
             return credentials
         }
@@ -60,6 +75,61 @@ public enum ClaudeCredentialStore {
             return ClaudeCredentials.parse(data)
         }
         return nil
+    }
+}
+
+/// Runs `security find-generic-password -s <service> -w` and returns its
+/// output, kept in memory only (stderr is discarded). nil on failure or
+/// after 10 seconds.
+public func securityTool(service: String, timeout: TimeInterval = 10) -> Data? {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+    process.arguments = ["find-generic-password", "-s", service, "-w"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    process.standardInput = FileHandle.nullDevice
+    do { try process.run() } catch { return nil }
+    let deadline = Date().addingTimeInterval(timeout)
+    let output = pipe.fileHandleForReading.readDataToEndOfFile()
+    while process.isRunning, Date() < deadline { usleep(10_000) }
+    if process.isRunning { process.terminate(); return nil }
+    guard process.terminationStatus == 0 else { return nil }
+    var data = output
+    while let last = data.last, last == 0x0A || last == 0x0D { data.removeLast() }
+    // Some versions print the value hex-encoded when it is not plain text.
+    if data.first != UInt8(ascii: "{"), let text = String(data: data, encoding: .utf8), let decoded = hexDecode(text) {
+        return decoded
+    }
+    return data.isEmpty ? nil : data
+}
+
+func hexDecode(_ text: String) -> Data? {
+    let chars = Array(text.utf8)
+    guard chars.count % 2 == 0, !chars.isEmpty else { return nil }
+    var out = Data(capacity: chars.count / 2)
+    var i = 0
+    while i < chars.count {
+        guard let byte = UInt8(String(bytes: chars[i..<i + 2], encoding: .ascii) ?? "", radix: 16) else { return nil }
+        out.append(byte)
+        i += 2
+    }
+    return out
+}
+
+/// When to read Claude Code's login again. The token is kept in memory and
+/// the store is read again only when there is none, after the usage API
+/// rejected it, or when it has expired (Claude Code refreshes it when it
+/// runs, so an expired token is re-read now and then, not on every refresh).
+public enum CredentialRefreshPolicy {
+    public static func needsRead(cached: ClaudeCredentials?, rejected: Bool, lastRead: Date?, now: Date = Date(),
+                                 expiredRetry: TimeInterval = 10 * 60, rejectedRetry: TimeInterval = 60) -> Bool {
+        guard let lastRead else { return true }
+        let since = now.timeIntervalSince(lastRead)
+        if rejected { return since >= rejectedRetry }
+        guard let cached else { return since >= expiredRetry }
+        let expired = cached.expiresAt.map { $0.timeIntervalSince(now) < 30 } ?? false
+        return expired && since >= expiredRetry
     }
 }
 
