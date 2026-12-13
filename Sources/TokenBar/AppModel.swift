@@ -151,6 +151,11 @@ final class AppModel {
         }
     }
 
+    /// Which Pro tier the Codex account is on; the API only says "pro".
+    var codexProTier: CodexPlan.ProTier = CodexPlan.ProTier(rawValue: UserDefaults.standard.string(forKey: "codexProTier") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(codexProTier.rawValue, forKey: "codexProTier") }
+    }
+
     /// Show the detail panel beside the popover on hover.
     var hoverDetailsEnabled: Bool = (UserDefaults.standard.object(forKey: "hoverDetails") as? Bool) ?? true {
         didSet {
@@ -418,8 +423,15 @@ final class AppModel {
     }
 
     func detectedPlan(for agent: AgentID) -> String? {
-        if case .loaded(let info)? = quotas[agent] { return info.plan }
-        return nil
+        guard case .loaded(let info)? = quotas[agent] else { return nil }
+        if agent == .codex, info.plan == "Pro", codexProTier != .auto { return codexProTier.title }
+        return info.plan
+    }
+
+    /// Whether the Codex plan is a Pro plan whose tier the API cannot tell.
+    var codexTierIsAmbiguous: Bool {
+        if case .loaded(let info)? = quotas[.codex] { return info.plan == "Pro" }
+        return false
     }
 
     /// The monthly fee used for the comparison: the user's figure, or the

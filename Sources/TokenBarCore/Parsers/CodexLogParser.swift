@@ -50,7 +50,7 @@ public struct CodexRateLimitSnapshot: Sendable, Hashable {
         f.dateFormat = "M月d日 HH:mm"
         return QuotaInfo(
             agent: .codex,
-            plan: planType?.capitalized,
+            plan: CodexPlan.displayName(raw: planType),
             windows: windows,
             fetchedAt: observedAt,
             sourceNote: "来自本地日志（\(f.string(from: observedAt))）"

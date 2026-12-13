@@ -244,6 +244,63 @@ public enum CostCalculator {
     }
 }
 
+/// ChatGPT plans as the Codex API names them, shown with OpenAI's names.
+/// `plan_type` (and the id_token's chatgpt_plan_type) says "prolite" for
+/// Pro 100 but only "pro" for both Pro 200 and Pro 500, so the user can
+/// pick the Pro tier in settings.
+public enum CodexPlan {
+    public enum ProTier: String, CaseIterable, Sendable, Identifiable {
+        case auto, pro100, pro200, pro500
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .auto: return "自动"
+            case .pro100: return "Pro 100"
+            case .pro200: return "Pro 200"
+            case .pro500: return "Pro 500"
+            }
+        }
+        /// Usage relative to Plus as reported by the press (OpenAI publishes
+        /// no figures); Pro 200 dropped from 20x to 10x on 2026-10-30.
+        public var plusMultiple: Int? {
+            switch self {
+            case .auto: return nil
+            case .pro100: return 5
+            case .pro200: return 10
+            case .pro500: return 25
+            }
+        }
+        public static func of(planName: String?) -> ProTier? {
+            switch planName {
+            case "Pro 100": return .pro100
+            case "Pro 200": return .pro200
+            case "Pro 500": return .pro500
+            default: return nil
+            }
+        }
+    }
+
+    /// "prolite" → "Pro 100", "plus" → "Plus", "team" → "Business"…; a bare
+    /// "pro" becomes the chosen tier, or "Pro" when left on 自动.
+    public static func displayName(raw: String?, tier: ProTier = .auto) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let id = raw.lowercased().replacingOccurrences(of: "_", with: "").replacingOccurrences(of: " ", with: "")
+        switch id {
+        case "prolite", "pro100": return "Pro 100"
+        case "pro200": return "Pro 200"
+        case "pro500": return "Pro 500"
+        case "pro": return tier == .auto ? "Pro" : tier.title
+        case "plus": return "Plus"
+        case "go": return "Go"
+        case "free": return "Free"
+        case "team", "business": return "Business"
+        case "enterprise": return "Enterprise"
+        case "edu": return "Edu"
+        default: return raw.capitalized
+        }
+    }
+}
+
 /// Monthly subscription fees (USD) for detected plans.
 public enum SubscriptionFees {
     /// claude.com/pricing and chatgpt.com/pricing, December 2026.
@@ -267,7 +324,10 @@ public enum SubscriptionFees {
         case .codex:
             if plan.contains("plus") { return 20 }
             if plan.contains("go") { return 8 }
-            if plan.contains("pro") { return 100 }
+            if plan.contains("pro 100") || plan.contains("prolite") { return 100 }
+            if plan.contains("pro 500") { return 500 }
+            // Pro 200, and a bare "pro" (200 or 500; 200 is the usual one).
+            if plan.contains("pro") { return 200 }
             return nil
         case .antigravity:
             return nil

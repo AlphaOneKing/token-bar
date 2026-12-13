@@ -198,7 +198,7 @@ struct QuotaSection: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
-                        if case .loaded(let info)? = model.quotas[agent], let plan = info.plan {
+                        if let plan = model.detectedPlan(for: agent) {
                             Text(plan)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)

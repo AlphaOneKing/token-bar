@@ -109,6 +109,21 @@ struct PriceSettings: View {
                     .frame(width: 64)
                     .multilineTextAlignment(.trailing)
                 }
+                if agent == .codex, model.codexTierIsAmbiguous || model.codexProTier != .auto {
+                    @Bindable var model = model
+                    HStack {
+                        Text("Codex 套餐").font(.caption)
+                        Text("接口只返回 Pro，分不出 200 / 500").font(.caption2).foregroundStyle(.secondary)
+                        Spacer()
+                        Picker("", selection: $model.codexProTier) {
+                            ForEach(CodexPlan.ProTier.allCases) { Text($0.title).tag($0) }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .controlSize(.small)
+                        .fixedSize()
+                    }
+                }
             }
 
             HStack(spacing: 4) {

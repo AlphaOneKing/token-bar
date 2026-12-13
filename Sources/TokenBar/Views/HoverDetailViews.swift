@@ -238,6 +238,9 @@ struct QuotaDetail: View {
                     Text(account).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
+            if agent == .codex, let multiple = CodexPlan.ProTier.of(planName: model.detectedPlan(for: agent))?.plusMultiple {
+                Text("约为 Plus 的 \(multiple) 倍用量（媒体报道，非官方）").font(.caption2).foregroundStyle(.tertiary)
+            }
 
             switch model.quotas[agent] ?? .idle {
             case .loaded(let info):

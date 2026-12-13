@@ -107,7 +107,7 @@ public enum CodexQuotaClient {
             }
             windows.append(QuotaWindow(id: spec.id, label: QuotaWindow.label(minutes: minutes), usedPercent: used, resetsAt: resets))
         }
-        let plan = (json["plan_type"] as? String)?.capitalized
+        let plan = CodexPlan.displayName(raw: json["plan_type"] as? String)
         // Summary only: a count without titles or dates.
         var resets: [ResetCredit]?
         if let summary = json["rate_limit_reset_credits"] as? [String: Any],

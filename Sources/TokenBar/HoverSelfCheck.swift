@@ -349,6 +349,7 @@ enum CreditsSelfCheck {
         } else {
             print("credits: codex quota not loaded")
         }
+        print("credits: codex plan=\(model.detectedPlan(for: .codex) ?? "-") tier=\(model.codexProTier.rawValue) fee=\(model.monthlyFee(for: .codex).map { "\($0)" } ?? "-") override=\(model.feeOverrides[.codex] != nil)")
         if case .loaded(let info)? = model.quotas[.claude] {
             print("credits: claude extra usage shown=\(info.extraUsage != nil)")
         }
