@@ -244,6 +244,28 @@ struct QuotaDetail: View {
                 ForEach(info.windows) { window in
                     WindowDetail(window: window, agent: agent, usages: usages)
                 }
+                if let extra = info.extraUsage {
+                    DetailSection(title: "额外用量") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            detailLine("本月已用", extra.summary)
+                            if let fraction = extra.fraction { detailLine("占上限", "\(Int((fraction * 100).rounded()))%") }
+                            manageLink(agent)
+                        }
+                    }
+                }
+                if let credits = info.credits {
+                    DetailSection(title: "积分") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            detailLine("余额", credits.unlimited ? "无限" : MoneyFormat.amount(credits.balance ?? 0))
+                            if let r = credits.localMessages { detailLine("约可用本地消息", rangeText(r)) }
+                            if let r = credits.cloudMessages { detailLine("约可用云端任务", rangeText(r)) }
+                            if credits.limitReached {
+                                Text("已达到额外用量上限").font(.system(size: 10.5)).foregroundStyle(.orange)
+                            }
+                            manageLink(agent, title: "购买 / 管理 ↗")
+                        }
+                    }
+                }
                 if let tickets = ResetTickets.build(info), !tickets.isEmpty {
                     DetailSection(title: "重置卡") {
                         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -275,6 +297,25 @@ struct QuotaDetail: View {
                 statBox("最常用模型", topModel?.model ?? "—")
             }
             Text("金额按 API 价估算，不是订阅账单").font(.caption2).foregroundStyle(.tertiary)
+        }
+    }
+
+    func detailLine(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).font(.system(size: 11, weight: .medium).monospacedDigit())
+        }
+    }
+
+    func rangeText(_ r: ClosedRange<Int>) -> String {
+        r.lowerBound == r.upperBound ? "\(r.lowerBound.formatted())" : "\(r.lowerBound.formatted()) – \(r.upperBound.formatted())"
+    }
+
+    @ViewBuilder
+    func manageLink(_ agent: AgentID, title: String = "管理 ↗") -> some View {
+        if let url = ResetCardLinks.manageURL(for: agent) {
+            Link(title, destination: url).font(.system(size: 11, weight: .medium))
         }
     }
 

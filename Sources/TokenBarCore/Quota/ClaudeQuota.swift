@@ -215,8 +215,10 @@ public enum ClaudeQuotaClient {
            let utilization = Num.double(w["utilization"]) {
             windows.append(QuotaWindow(id: "seven_day", label: "每周", usedPercent: utilization, resetsAt: Timestamp.parse(w["resets_at"])))
         }
-        return QuotaInfo(agent: .claude, plan: plan.map { $0.contains(" ") ? $0 : prettyPlan($0) }, windows: windows, fetchedAt: now,
-                         resetCredits: parseResets(json["cedar_ember"]))
+        var info = QuotaInfo(agent: .claude, plan: plan.map { $0.contains(" ") ? $0 : prettyPlan($0) }, windows: windows, fetchedAt: now,
+                             resetCredits: parseResets(json["cedar_ember"]))
+        info.extraUsage = ExtraUsage.parse(json["extra_usage"])
+        return info
     }
 
     /// `cedar_ember`: `{eligible, ineligible_reason, grants: [{label,

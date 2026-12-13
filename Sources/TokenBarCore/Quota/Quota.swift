@@ -65,6 +65,118 @@ public struct ResetCredit: Sendable, Hashable {
     }
 }
 
+/// Prepaid credits on a Codex (ChatGPT) account, from `credits` in
+/// `/wham/usage`: `{has_credits, unlimited, balance: "123.45",
+/// approx_local_messages: [min, max], approx_cloud_messages: [min, max],
+/// overage_limit_reached}`.
+public struct CreditBalance: Sendable, Equatable {
+    public var balance: Double?
+    public var unlimited: Bool
+    public var hasCredits: Bool
+    public var localMessages: ClosedRange<Int>?
+    public var cloudMessages: ClosedRange<Int>?
+    public var limitReached: Bool
+
+    public init(balance: Double?, unlimited: Bool = false, hasCredits: Bool = false,
+                localMessages: ClosedRange<Int>? = nil, cloudMessages: ClosedRange<Int>? = nil, limitReached: Bool = false) {
+        self.balance = balance
+        self.unlimited = unlimited
+        self.hasCredits = hasCredits
+        self.localMessages = localMessages
+        self.cloudMessages = cloudMessages
+        self.limitReached = limitReached
+    }
+
+    /// Shown only when the account actually has credits.
+    public var isShown: Bool { unlimited || hasCredits || (balance ?? 0) > 0 }
+
+    /// "余额 1,234.56", or "无限".
+    public var summary: String {
+        unlimited ? "无限" : "余额 " + MoneyFormat.amount(balance ?? 0)
+    }
+
+    static func parse(_ value: Any?) -> CreditBalance? {
+        guard let block = value as? [String: Any] else { return nil }
+        func range(_ v: Any?) -> ClosedRange<Int>? {
+            let numbers = ((v as? [Any]) ?? []).compactMap { Num.double($0) }.map { Int($0.rounded()) }
+            guard let low = numbers.min(), let high = numbers.max() else { return Num.double(v).map { Int($0)...Int($0) } }
+            return low...high
+        }
+        let credits = CreditBalance(
+            balance: Num.double(block["balance"]),
+            unlimited: (block["unlimited"] as? Bool) ?? false,
+            hasCredits: (block["has_credits"] as? Bool) ?? false,
+            localMessages: range(block["approx_local_messages"]),
+            cloudMessages: range(block["approx_cloud_messages"]),
+            limitReached: (block["overage_limit_reached"] as? Bool) ?? false)
+        return credits.isShown ? credits : nil
+    }
+}
+
+/// Claude "extra usage" (pay-as-you-go beyond the plan), from `extra_usage`
+/// in `/api/oauth/usage`: `{is_enabled, monthly_limit, used_credits,
+/// utilization, currency, decimal_places, spend_limit_reached, ...}`.
+/// Amounts come in minor units (cents unless decimal_places says otherwise).
+public struct ExtraUsage: Sendable, Equatable {
+    public var used: Double
+    public var limit: Double?
+    public var utilization: Double?
+    public var currency: String
+
+    public init(used: Double, limit: Double?, utilization: Double? = nil, currency: String = "USD") {
+        self.used = used
+        self.limit = limit
+        self.utilization = utilization
+        self.currency = currency
+    }
+
+    /// 0...1 for the bar.
+    public var fraction: Double? {
+        if let utilization { return min(max(utilization / 100, 0), 1) }
+        guard let limit, limit > 0 else { return nil }
+        return min(max(used / limit, 0), 1)
+    }
+
+    /// "$12.34 / $50.00", or "$12.34" without a limit.
+    public var summary: String {
+        let used = MoneyFormat.currency(self.used, code: currency)
+        guard let limit else { return used }
+        return used + " / " + MoneyFormat.currency(limit, code: currency)
+    }
+
+    static func parse(_ value: Any?) -> ExtraUsage? {
+        guard let block = value as? [String: Any], (block["is_enabled"] as? Bool) == true else { return nil }
+        let currency = (block["currency"] as? String).map { $0.uppercased() } ?? "USD"
+        // Amounts are in minor units; decimal_places says how many (2 when absent).
+        let scale = pow(10, Num.double(block["decimal_places"]) ?? 2)
+        return ExtraUsage(
+            used: (Num.double(block["used_credits"]) ?? 0) / scale,
+            limit: Num.double(block["monthly_limit"]).map { $0 / scale },
+            utilization: Num.double(block["utilization"]),
+            currency: currency)
+    }
+}
+
+public enum MoneyFormat {
+    /// 1234.56 → "1,234.56".
+    public static func amount(_ value: Double) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = ","
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        return f.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+    }
+
+    public static func currency(_ value: Double, code: String) -> String {
+        let symbols = ["USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥"]
+        if let symbol = symbols[code] { return symbol + amount(value) }
+        return amount(value) + " " + code
+    }
+}
+
 public struct QuotaInfo: Sendable {
     public var agent: AgentID
     public var plan: String?
@@ -77,6 +189,10 @@ public struct QuotaInfo: Sendable {
     public var resetCredits: [ResetCredit]?
     /// The signed-in account, when the service reports it (kept in memory).
     public var account: String?
+    /// Prepaid credits (Codex), only when the account has some.
+    public var credits: CreditBalance?
+    /// Pay-as-you-go usage beyond the plan (Claude), only when enabled.
+    public var extraUsage: ExtraUsage?
 
     public init(agent: AgentID, plan: String?, windows: [QuotaWindow], fetchedAt: Date, sourceNote: String? = nil, resetCredits: [ResetCredit]? = nil) {
         self.agent = agent

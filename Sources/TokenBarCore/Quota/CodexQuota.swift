@@ -114,6 +114,8 @@ public enum CodexQuotaClient {
            let available = Num.int(summary["available_count"]) {
             resets = available > 0 ? [ResetCredit(kind: .full, count: available, expiresAt: nil, clears: ["five_hour", "seven_day"])] : []
         }
-        return QuotaInfo(agent: .codex, plan: plan, windows: windows, fetchedAt: now, resetCredits: resets)
+        var info = QuotaInfo(agent: .codex, plan: plan, windows: windows, fetchedAt: now, resetCredits: resets)
+        info.credits = CreditBalance.parse(json["credits"])
+        return info
     }
 }

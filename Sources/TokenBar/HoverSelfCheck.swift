@@ -328,3 +328,51 @@ enum ClaudeLoginSelfCheck {
         NSApp.terminate(nil)
     }
 }
+
+/// `TokenBar --debug-credits <dir>`: waits for the Codex quota, reports
+/// whether it carries credits, and renders the Codex card and its hover
+/// panel into <dir> (use TOKENBAR_FAKE_ACCOUNT to keep the email out).
+@MainActor
+enum CreditsSelfCheck {
+    static func run() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let args = CommandLine.arguments
+        let dir = args.firstIndex(of: "--debug-credits").flatMap { args.indices.contains($0 + 1) ? URL(fileURLWithPath: args[$0 + 1]) : nil }
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let model = AppModel()
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .seconds(1))
+            if case .loaded? = model.quotas[.codex] { break }
+        }
+        if case .loaded(let info)? = model.quotas[.codex] {
+            print("credits: codex shown=\(info.credits != nil) row=\(info.credits?.summary ?? "-") local=\(info.credits?.localMessages.map { "\($0)" } ?? "-") cloud=\(info.credits?.cloudMessages.map { "\($0)" } ?? "-")")
+        } else {
+            print("credits: codex quota not loaded")
+        }
+        if case .loaded(let info)? = model.quotas[.claude] {
+            print("credits: claude extra usage shown=\(info.extraUsage != nil)")
+        }
+        let views: [(String, AnyView, CGFloat)] = [
+            ("card", AnyView(AgentQuotaRows(agent: .codex, compact: false).padding(14)), 372),
+            ("compact", AnyView(AgentQuotaRows(agent: .codex, compact: true).padding(14)), 372),
+            ("hover", AnyView(HoverDetailContent(target: .quota(.codex)).padding(14)), 330),
+        ]
+        for (name, view, width) in views {
+            let hosting = NSHostingView(rootView: view.frame(width: width).background(Color(nsColor: .windowBackgroundColor)).environment(model))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            window.setContentSize(hosting.fittingSize)
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(600))
+            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("credits-\(name).png"))
+            }
+            window.orderOut(nil)
+        }
+        print("credits: done")
+        NSApp.terminate(nil)
+    }
+}

@@ -263,6 +263,12 @@ struct AgentQuotaRows: View {
                         QuotaBar(window: window)
                     }
                 }
+                if let extra = info.extraUsage {
+                    ExtraUsageRow(extra: extra)
+                }
+                if let credits = info.credits {
+                    CreditsRow(credits: credits)
+                }
                 if compact {
                     ResetCardsChip(info: info, tint: agent.tint)
                 } else {
@@ -271,6 +277,47 @@ struct AgentQuotaRows: View {
                 if let note = info.sourceNote {
                     Text(note).font(.caption2).foregroundStyle(.tertiary)
                 }
+            }
+        }
+    }
+}
+
+/// One line for prepaid credits: "积分 … 余额 1,234.56". Only present when
+/// the account has credits; details are in the quota hover panel.
+struct CreditsRow: View {
+    let credits: CreditBalance
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("积分").font(.caption.weight(.medium))
+            Spacer()
+            Text(credits.summary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(credits.limitReached ? Color.orange : Color.primary)
+        }
+    }
+}
+
+/// One line for Claude extra usage: label, "$used / $limit", thin bar.
+struct ExtraUsageRow: View {
+    let extra: ExtraUsage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("额外用量").font(.caption.weight(.medium))
+                Spacer()
+                Text(extra.summary).font(.caption.monospacedDigit())
+            }
+            if let fraction = extra.fraction {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.1))
+                        Capsule().fill(fraction >= 0.9 ? Color.orange : Color.purple.opacity(0.8))
+                            .frame(width: max(proxy.size.width * fraction, fraction > 0 ? 3 : 0))
+                    }
+                }
+                .frame(height: 3)
             }
         }
     }
