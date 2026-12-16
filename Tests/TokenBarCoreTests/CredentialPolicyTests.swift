@@ -86,3 +86,41 @@ struct ClaudeRenewalTests {
         #expect(ClaudeCredentials.parse(data)?.hasRefreshToken == true)
     }
 }
+
+struct ClaudeDesktopLoginTests {
+    @Test func findsDesktopProcessesNewestFirst() {
+        let list = """
+          101 1-02:03:04 /Users/me/Library/Application Support/Claude/claude-code/2.1.0/claude.app/Contents/MacOS/claude --output-format stream-json
+          102     05:10 /Users/me/Library/Application Support/Claude/claude-code/2.1.0/claude.app/Contents/MacOS/claude --output-format stream-json
+          103     00:20 /opt/homebrew/bin/claude
+          104  01:00:00 /Applications/Claude.app/Contents/MacOS/Claude
+        """
+        let found = ClaudeDesktopLogin.processes(psList: list)
+        #expect(found.map(\.pid) == [102, 101])
+        #expect(found.first?.age == 310)
+        #expect(ClaudeDesktopLogin.elapsed("1-02:03:04") == 93_784)
+        #expect(ClaudeDesktopLogin.elapsed("x") == nil)
+    }
+
+    @Test func readsTheLoginFromTheEnvironment() {
+        let env = "/x/claude --flag PATH=/bin CLAUDE_CODE_OAUTH_TOKEN=fake-token CLAUDE_CODE_SUBSCRIPTION_TYPE=max CLAUDE_CODE_RATE_LIMIT_TIER=default_claude_max_20x"
+        let c = ClaudeDesktopLogin.credentials(psEnvironment: env)
+        #expect(c?.accessToken == "fake-token")
+        #expect(c?.source == .desktop)
+        #expect(c?.planName == "Max 20x")
+        #expect(c?.isExpired == false)
+        #expect(ClaudeDesktopLogin.credentials(psEnvironment: "/x/claude PATH=/bin CLAUDE_CODE_OAUTH_TOKEN=") == nil)
+    }
+
+    @Test func sourceOrder() {
+        let desktop = ClaudeCredentials(accessToken: "d", expiresAt: nil, subscriptionType: nil, source: .desktop)
+        let valid = ClaudeCredentials(accessToken: "t", expiresAt: Date().addingTimeInterval(3600), subscriptionType: nil)
+        let expired = ClaudeCredentials(accessToken: "t", expiresAt: Date().addingTimeInterval(-3600), subscriptionType: nil)
+        #expect((try? ClaudeLoginSource.choose(desktop: desktop, terminal: valid).get())?.source == .desktop)
+        #expect((try? ClaudeLoginSource.choose(desktop: nil, terminal: valid).get())?.accessToken == "t")
+        if case .failure(let e) = ClaudeLoginSource.choose(desktop: nil, terminal: expired) {
+            #expect(e.errorDescription == ClaudeLoginSource.desktopNotRunning)
+        } else { Issue.record("expected failure") }
+        if case .failure = ClaudeLoginSource.choose(desktop: nil, terminal: nil) {} else { Issue.record("expected failure") }
+    }
+}

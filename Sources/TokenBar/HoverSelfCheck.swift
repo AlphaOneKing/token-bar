@@ -350,7 +350,14 @@ enum CreditsSelfCheck {
             print("credits: codex quota not loaded")
         }
         print("credits: codex plan=\(model.detectedPlan(for: .codex) ?? "-") tier=\(model.codexProTier.rawValue) fee=\(model.monthlyFee(for: .codex).map { "\($0)" } ?? "-") override=\(model.feeOverrides[.codex] != nil)")
-        for _ in 0..<10 where model.quotaFailures[.claude] == nil { try? await Task.sleep(for: .seconds(1)) }
+        for _ in 0..<15 {
+            if model.quotaFailures[.claude] != nil { break }
+            if case .loaded? = model.quotas[.claude] { break }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        if case .loaded(let info)? = model.quotas[.claude] {
+            print("credits: claude loaded windows=\(info.windows.map(\.label)) plan=\(info.plan ?? "-") source=\(model.claudeLoginSource?.rawValue ?? "-")")
+        }
         if let f = model.quotaFailures[.claude] { print("credits: claude failure: \(f.reason)") }
         if case .loaded(let info)? = model.quotas[.claude] {
             print("credits: claude extra usage shown=\(info.extraUsage != nil)")

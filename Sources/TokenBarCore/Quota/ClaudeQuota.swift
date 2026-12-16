@@ -14,6 +14,17 @@ public struct ClaudeCredentials: Sendable {
     public var rateLimitTier: String?
     /// Whether Claude Code could renew this login itself (Token bar never does).
     public var hasRefreshToken: Bool = false
+    /// Where the login came from.
+    public var source: Source = .terminal
+
+    public enum Source: String, Sendable {
+        /// The terminal `claude`'s keychain item.
+        case terminal
+        /// A Claude Code session the Claude desktop app is running.
+        case desktop
+
+        public var title: String { self == .desktop ? "桌面版 Claude Code" : "终端版 claude" }
+    }
 
     /// "Max 5x", "Max 20x", "Pro"…
     public var planName: String? {
@@ -42,6 +53,89 @@ public struct ClaudeCredentials: Sendable {
             rateLimitTier: oauth["rateLimitTier"] as? String,
             hasRefreshToken: !((oauth["refreshToken"] as? String) ?? "").isEmpty
         )
+    }
+}
+
+/// The login the Claude desktop app hands to the Claude Code sessions it
+/// runs: CLAUDE_CODE_OAUTH_TOKEN in the environment of its bundled claude
+/// processes (`.../Application Support/Claude/claude-code/<version>/...`).
+/// Read with `ps eww` for the user's own processes, like Antigravity's
+/// token; kept in memory only, never written anywhere, never refreshed.
+public enum ClaudeDesktopLogin {
+    public static let processMarker = "/Application Support/Claude/claude-code"
+    public static let tokenVariable = "CLAUDE_CODE_OAUTH_TOKEN"
+
+    public struct Process: Equatable, Sendable {
+        public var pid: Int32
+        /// Seconds since it started.
+        public var age: TimeInterval
+    }
+
+    /// `ps -ax -o pid=,etime=,command=` lines for the desktop app's Claude
+    /// Code processes, newest first.
+    public static func processes(psList: String) -> [Process] {
+        var found: [Process] = []
+        for line in psList.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+            guard parts.count == 3, let pid = Int32(parts[0]), let age = elapsed(String(parts[1])),
+                  parts[2].contains(processMarker) else { continue }
+            found.append(Process(pid: pid, age: age))
+        }
+        return found.sorted { $0.age < $1.age }
+    }
+
+    /// `ps` etime: [[dd-]hh:]mm:ss.
+    static func elapsed(_ text: String) -> TimeInterval? {
+        var days = 0.0, rest = Substring(text)
+        if let dash = rest.firstIndex(of: "-") {
+            guard let d = Double(rest[..<dash]) else { return nil }
+            days = d
+            rest = rest[rest.index(after: dash)...]
+        }
+        let fields = rest.split(separator: ":").map { Double($0) }
+        guard !fields.isEmpty, fields.count <= 3, !fields.contains(where: { $0 == nil }) else { return nil }
+        return fields.compactMap { $0 }.reduce(0) { $0 * 60 + $1 } + days * 86_400
+    }
+
+    /// The login in one process's `ps eww` output, if it carries one.
+    public static func credentials(psEnvironment: String) -> ClaudeCredentials? {
+        var values: [String: String] = [:]
+        for token in psEnvironment.split(whereSeparator: { $0 == " " || $0 == "\n" }) {
+            for key in [tokenVariable, "CLAUDE_CODE_SUBSCRIPTION_TYPE", "CLAUDE_CODE_RATE_LIMIT_TIER"] where token.hasPrefix(key + "=") {
+                values[key] = String(token.dropFirst(key.count + 1))
+            }
+        }
+        guard let token = values[tokenVariable], !token.isEmpty else { return nil }
+        return ClaudeCredentials(accessToken: token, expiresAt: nil,
+                                 subscriptionType: values["CLAUDE_CODE_SUBSCRIPTION_TYPE"].flatMap { $0.isEmpty ? nil : $0 },
+                                 rateLimitTier: values["CLAUDE_CODE_RATE_LIMIT_TIER"].flatMap { $0.isEmpty ? nil : $0 },
+                                 source: .desktop)
+    }
+
+    /// The newest running desktop Claude Code's login, skipping tokens the
+    /// usage API already rejected.
+    public static func find(skipping rejected: (String) -> Bool = { _ in false }) -> ClaudeCredentials? {
+        guard let list = AntigravityProcessLocator.run("/bin/ps", ["-ax", "-o", "pid=,etime=,command="]) else { return nil }
+        for process in processes(psList: list).prefix(12) {
+            guard let env = AntigravityProcessLocator.run("/bin/ps", ["eww", "-o", "command=", "-p", String(process.pid)]),
+                  let credentials = credentials(psEnvironment: env) else { continue }
+            if rejected(credentials.accessToken) { continue }
+            return credentials
+        }
+        return nil
+    }
+}
+
+/// Which Claude login to use: a running desktop Claude Code's, else the
+/// terminal claude's while it is valid; otherwise why there is none.
+public enum ClaudeLoginSource {
+    public static let desktopNotRunning = "桌面版 Claude Code 没在运行：打开它即可更新"
+    public static let desktopRejected = "桌面版 Claude Code 的登录已失效：新开一个 Claude Code 会话即可更新"
+
+    public static func choose(desktop: ClaudeCredentials?, terminal: ClaudeCredentials?) -> Result<ClaudeCredentials, QuotaError> {
+        if let desktop { return .success(desktop) }
+        if let terminal, !terminal.isExpired { return .success(terminal) }
+        return .failure(.notLoggedIn(desktopNotRunning))
     }
 }
 

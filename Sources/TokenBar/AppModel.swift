@@ -157,6 +157,10 @@ final class AppModel {
         didSet { UserDefaults.standard.set(claudeAutoRenew, forKey: "claudeAutoRenew") }
     }
     @ObservationIgnored private var lastClaudeRenewal: Date?
+    /// Which login the Claude quota was last read with (shown on hover).
+    private(set) var claudeLoginSource: ClaudeCredentials.Source?
+    /// Hashes of desktop tokens the usage API rejected (memory only).
+    @ObservationIgnored private var rejectedDesktopTokens: Set<Int> = []
 
     /// Which Pro tier the Codex account is on; the API only says "pro".
     var codexProTier: CodexPlan.ProTier = CodexPlan.ProTier(rawValue: UserDefaults.standard.string(forKey: "codexProTier") ?? "") ?? .auto {
@@ -589,9 +593,16 @@ final class AppModel {
                 lastBackoff[agent] = wait
                 backoffUntil[agent] = Date().addingTimeInterval(wait)
             }
+            var error = error
             if agent == .claude, let quotaError = error as? QuotaError, case .expired = quotaError {
-                // Rejected by the API (or expired): read again, but not on every tick.
-                claudeCredentialsRejected = !(claudeCredentials?.isExpired ?? true)
+                // Rejected by the API: drop it and look again on the next
+                // refresh (a newer desktop session may carry a fresh login).
+                if let rejected = claudeCredentials, rejected.source == .desktop {
+                    rejectedDesktopTokens.insert(rejected.accessToken.hashValue)
+                    error = QuotaError.expired(ClaudeLoginSource.desktopRejected)
+                }
+                claudeCredentials = nil
+                claudeCredentialsRejected = true
             }
             // The card says the read failed, why, and when it is tried again.
             let retry = backoffUntil[agent] ?? Date().addingTimeInterval(TimeInterval(quotaIntervalMinutes * 60))
@@ -625,15 +636,27 @@ final class AppModel {
     /// (which can ask) is tried at most once per launch, as a fallback.
     private func loadClaudeCredentials() async throws -> ClaudeCredentials {
         if CredentialRefreshPolicy.needsRead(cached: claudeCredentials, rejected: claudeCredentialsRejected, lastRead: claudeCredentialsReadAt) {
-            let allowAPI = !keychainAPIUsed
-            let loaded = await Task.detached { ClaudeCredentialStore.load(allowKeychainAPI: allowAPI) }.value
-            if loaded == nil { keychainAPIUsed = true }
+            let rejected = rejectedDesktopTokens
+            let desktop = await Task.detached { ClaudeDesktopLogin.find(skipping: { rejected.contains($0.hashValue) }) }.value
+            var terminal: ClaudeCredentials?
+            if desktop == nil {
+                let allowAPI = !keychainAPIUsed
+                terminal = await Task.detached { ClaudeCredentialStore.load(allowKeychainAPI: allowAPI) }.value
+                if terminal == nil { keychainAPIUsed = true }
+            }
             claudeCredentialsReadAt = Date()
             claudeCredentialsRejected = false
-            // A read that finds no login (for example after a sign-out) drops
-            // the old token, so the card says "not signed in" rather than
-            // "expired".
-            claudeCredentials = loaded
+            switch ClaudeLoginSource.choose(desktop: desktop, terminal: terminal) {
+            case .success(let credentials):
+                claudeCredentials = credentials
+            case .failure(let problem):
+                // Keep an expired terminal login only for the renewal below.
+                claudeCredentials = terminal
+                if !(claudeAutoRenew && terminal != nil) {
+                    claudeCredentials = nil
+                    throw problem
+                }
+            }
         }
         if ClaudeRenewal.shouldRun(enabled: claudeAutoRenew, credentials: claudeCredentials, lastRun: lastClaudeRenewal) {
             lastClaudeRenewal = Date()
@@ -641,7 +664,8 @@ final class AppModel {
             claudeCredentials = await Task.detached { ClaudeCredentialStore.load() }.value
             claudeCredentialsReadAt = Date()
         }
-        if let problem = ClaudeLoginProblem.check(claudeCredentials) { throw problem }
+        if claudeCredentials?.isExpired ?? true { claudeCredentials = nil; throw QuotaError.notLoggedIn(ClaudeLoginSource.desktopNotRunning) }
+        claudeLoginSource = claudeCredentials?.source
         return claudeCredentials!
     }
 
