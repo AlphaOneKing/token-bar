@@ -213,6 +213,40 @@ public struct QuotaInfo: Sendable {
     }
 }
 
+/// A quota read that failed, shown inside the agent's card: why, when the
+/// last good read was, and when Token bar tries again.
+public struct QuotaFailure: Sendable, Equatable {
+    public var reason: String
+    public var at: Date
+    public var lastSuccess: Date?
+    public var nextRetry: Date?
+
+    public init(reason: String, at: Date, lastSuccess: Date?, nextRetry: Date?) {
+        self.reason = reason
+        self.at = at
+        self.lastSuccess = lastSuccess
+        self.nextRetry = nextRetry
+    }
+
+    /// One short line: what went wrong and what helps.
+    public static func reason(for error: Error, retryAt: Date?, now: Date = Date()) -> String {
+        guard let quotaError = error as? QuotaError else { return error.localizedDescription }
+        switch quotaError {
+        case .notLoggedIn(let message), .expired(let message):
+            return message
+        case .http(429):
+            let minutes = max(1, Int(((retryAt ?? now).timeIntervalSince(now) / 60).rounded(.up)))
+            return "请求太频繁，\(minutes) 分钟后自动重试"
+        case .http(let code):
+            return "额度接口返回错误（HTTP \(code)），稍后自动重试"
+        case .transport:
+            return "网络不可用，恢复后自动重试"
+        case .badResponse:
+            return "额度接口返回了看不懂的数据，可能是接口改版了"
+        }
+    }
+}
+
 public enum QuotaError: Error, LocalizedError, Sendable {
     case notLoggedIn(String)
     case expired(String)

@@ -244,18 +244,34 @@ struct AgentQuotaRows: View {
                     }
                 }
             }
+            let failure = model.quotaFailures[agent]
+            if let failure {
+                QuotaFailureLine(failure: failure)
+            }
             switch model.quotas[agent] ?? .idle {
             case .idle, .loading:
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("正在获取额度…").font(.caption).foregroundStyle(.secondary)
+                if failure == nil {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("正在读取额度…").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             case .failed(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if failure == nil {
+                    QuotaFailureLine(failure: QuotaFailure(reason: message, at: Date(), lastSuccess: nil, nextRetry: nil))
+                }
             case .loaded(let info):
+                Group {
+                    loadedRows(info)
+                }
+                .opacity(failure == nil ? 1 : 0.45)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func loadedRows(_ info: QuotaInfo) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
                 if info.windows.isEmpty {
                     Text("接口没有返回额度数据").font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -277,7 +293,32 @@ struct AgentQuotaRows: View {
                 if let note = info.sourceNote {
                     Text(note).font(.caption2).foregroundStyle(.tertiary)
                 }
+        }
+    }
+}
+
+/// "额度读取失败" and the reason, inside the agent's card. Shown whenever
+/// the latest read failed, so old numbers are never taken for current ones.
+struct QuotaFailureLine: View {
+    let failure: QuotaFailure
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10, weight: .semibold))
+                Text("额度读取失败").font(.caption.weight(.semibold))
+                if let last = failure.lastSuccess {
+                    Spacer(minLength: 6)
+                    Text("上次更新于 \(last.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
             }
+            .foregroundStyle(.secondary)
+            Text(failure.reason)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

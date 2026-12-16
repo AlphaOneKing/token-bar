@@ -62,6 +62,7 @@ final class StatusItemController: NSObject {
 
     func close(_ reason: String = "") {
         guard let panel, panel.isVisible else { return }
+        panel.endTextEditing()
         model.hover.close()
         model.heatmapSelection = nil
         panel.orderOut(nil)
@@ -133,6 +134,8 @@ final class StatusItemController: NSObject {
             MainActor.assumeIsolated { self?.close("outside-click") }
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // Esc while typing in a field only ends the editing.
+            if event.keyCode == 53, let self, self.panel?.endTextEditing() == true { return nil }
             // Esc closes the panel unless something inside uses it first.
             if event.keyCode == 53, let self, self.isShown, !self.model.hover.isShowing, self.model.heatmapSelection == nil {
                 self.close("esc")
@@ -151,8 +154,43 @@ final class StatusItemController: NSObject {
 }
 
 /// A borderless panel that can take keyboard focus (for the settings fields).
+/// Ends text editing when the user clicks anywhere outside the field being
+/// edited, presses Return or Esc, or the panel loses focus, so the field
+/// commits its value and drops the blue focus ring.
 final class PopoverPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    /// The text field being edited, if any.
+    var editingField: NSTextField? {
+        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
+        return editor.delegate as? NSTextField
+    }
+
+    /// Commits and leaves the field being edited. Returns whether one was.
+    @discardableResult
+    func endTextEditing() -> Bool {
+        guard editingField != nil else { return false }
+        makeFirstResponder(nil)
+        return true
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown, let field = editingField {
+            let point = field.convert(event.locationInWindow, from: nil)
+            if !field.bounds.contains(point) { endTextEditing() }
+        }
+        if event.type == .keyDown, editingField != nil, event.keyCode == 36 || event.keyCode == 76 {
+            super.sendEvent(event)
+            endTextEditing()
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    override func resignKey() {
+        endTextEditing()
+        super.resignKey()
+    }
 }
 
 /// The popover content on its own glass background, whose see-through level

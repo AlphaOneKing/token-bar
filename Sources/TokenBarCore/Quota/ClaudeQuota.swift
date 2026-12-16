@@ -12,6 +12,8 @@ public struct ClaudeCredentials: Sendable {
     public var subscriptionType: String?
     /// e.g. "default_claude_max_5x".
     public var rateLimitTier: String?
+    /// Whether Claude Code could renew this login itself (Token bar never does).
+    public var hasRefreshToken: Bool = false
 
     /// "Max 5x", "Max 20x", "Pro"…
     public var planName: String? {
@@ -37,8 +39,72 @@ public struct ClaudeCredentials: Sendable {
             accessToken: token,
             expiresAt: Timestamp.parse(oauth["expiresAt"]),
             subscriptionType: oauth["subscriptionType"] as? String,
-            rateLimitTier: oauth["rateLimitTier"] as? String
+            rateLimitTier: oauth["rateLimitTier"] as? String,
+            hasRefreshToken: !((oauth["refreshToken"] as? String) ?? "").isEmpty
         )
+    }
+}
+
+/// Optional, off by default: when the command line login has expired, run
+/// the terminal `claude` once in print mode with a one-word prompt, so that
+/// Claude Code renews its own login (it costs a tiny bit of quota). Token
+/// bar itself still never touches the token: it only re-reads the keychain
+/// afterwards. Never an auth/login/logout command, never the desktop app's
+/// login (its environment variables are removed), at most every 6 hours.
+public enum ClaudeRenewal {
+    public static let minimumGap: TimeInterval = 6 * 3600
+    public static let arguments = ["-p", "ok", "--model", "haiku", "--tools", "", "--no-session-persistence",
+                                   "--strict-mcp-config", "--output-format", "text"]
+
+    public static func shouldRun(enabled: Bool, credentials: ClaudeCredentials?, lastRun: Date?, now: Date = Date()) -> Bool {
+        guard enabled, let credentials, credentials.hasRefreshToken else { return false }
+        guard let expiresAt = credentials.expiresAt, expiresAt.timeIntervalSince(now) < 30 else { return false }
+        if let lastRun, now.timeIntervalSince(lastRun) < minimumGap { return false }
+        return true
+    }
+
+    /// The environment for the run: the user's, minus anything that would
+    /// point it at another login or config.
+    public static func environment(from base: [String: String]) -> [String: String] {
+        base.filter { key, _ in
+            !(key.hasPrefix("CLAUDE_CODE_") || key.hasPrefix("ANTHROPIC_") || key == "CLAUDE_CONFIG_DIR" || key.hasPrefix("CLAUDE_AGENT_SDK"))
+        }
+    }
+
+    /// Runs it (output discarded, 90 s at most). Returns whether it exited 0.
+    @discardableResult
+    public static func run(timeout: TimeInterval = 90) -> Bool {
+        guard let path = LoginShell.run("command -v claude", timeout: 5)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) else { return false }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.environment = environment(from: ProcessInfo.processInfo.environment)
+        process.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning, Date() < deadline { usleep(100_000) }
+        if process.isRunning { process.terminate(); return false }
+        return process.terminationStatus == 0
+    }
+}
+
+/// What to show when the Claude Code login can't be used. Token bar reads
+/// the login the `claude` command line tool keeps in the keychain; the
+/// Claude desktop app keeps its own, which Token bar can't read, so using
+/// only the desktop app lets the command line login expire.
+public enum ClaudeLoginProblem {
+    public static let notLoggedIn = "Claude Code 命令行没有登录：在终端运行 claude 并输入 /login（桌面版 Claude 的登录读不到）"
+    public static let expired = "Claude 登录已过期：在终端运行一次 claude 即可恢复（桌面版 Claude 的登录读不到）"
+    public static let rejected = "Claude 登录已失效：在终端运行一次 claude 即可恢复，必要时输入 /login"
+
+    public static func check(_ credentials: ClaudeCredentials?) -> QuotaError? {
+        guard let credentials else { return .notLoggedIn(notLoggedIn) }
+        if credentials.isExpired { return .expired(expired) }
+        return nil
     }
 }
 
@@ -178,7 +244,7 @@ public enum ClaudeQuotaClient {
 
     public static func fetch(credentials: ClaudeCredentials, session: URLSession = .shared) async throws -> QuotaInfo {
         if credentials.isExpired {
-            throw QuotaError.expired("Claude Code 的登录令牌已过期，打开一次 Claude Code 就会自动续期")
+            throw QuotaError.expired(ClaudeLoginProblem.expired)
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
@@ -189,7 +255,7 @@ public enum ClaudeQuotaClient {
 
         let (data, code) = try await HTTP.send(request, session: session)
         if code == 401 || code == 403 {
-            throw QuotaError.expired("Claude Code 的登录令牌已失效，打开一次 Claude Code 就会自动续期")
+            throw QuotaError.expired(ClaudeLoginProblem.rejected)
         }
         guard code == 200 else { throw QuotaError.http(code) }
         guard let json = HTTP.json(data) else { throw QuotaError.badResponse }

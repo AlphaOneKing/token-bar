@@ -68,6 +68,8 @@ struct SettingsPanel: View {
                     .help("鼠标停在热力图、额度、小计或工具标签上时，在旁边显示详细信息")
                 Toggle("token 数包含缓存读取", isOn: $settings.includeCacheReads)
                     .help("Claude 和 Codex 的缓存读取通常占总量的大头。关掉后只算输入、输出和缓存写入。")
+                Toggle("过期时自动运行 Claude Code 续期（会用掉少量额度）", isOn: $settings.claudeAutoRenew)
+                    .help("终端版 Claude Code 的登录过期时，在后台运行一次 claude 发一句很短的话让它自己续期，然后退出。最多每 6 小时一次，不会碰桌面版的登录。")
                 Toggle("在 Dock 中显示", isOn: $settings.showInDock)
                     .help("关闭时只在菜单栏显示；打开后 Dock 里也有图标，点它会打开面板")
                 Toggle("开机启动", isOn: $settings.launchAtLogin)

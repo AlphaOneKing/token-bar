@@ -350,6 +350,8 @@ enum CreditsSelfCheck {
             print("credits: codex quota not loaded")
         }
         print("credits: codex plan=\(model.detectedPlan(for: .codex) ?? "-") tier=\(model.codexProTier.rawValue) fee=\(model.monthlyFee(for: .codex).map { "\($0)" } ?? "-") override=\(model.feeOverrides[.codex] != nil)")
+        for _ in 0..<10 where model.quotaFailures[.claude] == nil { try? await Task.sleep(for: .seconds(1)) }
+        if let f = model.quotaFailures[.claude] { print("credits: claude failure: \(f.reason)") }
         if case .loaded(let info)? = model.quotas[.claude] {
             print("credits: claude extra usage shown=\(info.extraUsage != nil)")
         }
@@ -357,6 +359,8 @@ enum CreditsSelfCheck {
             ("card", AnyView(AgentQuotaRows(agent: .codex, compact: false).padding(14)), 372),
             ("compact", AnyView(AgentQuotaRows(agent: .codex, compact: true).padding(14)), 372),
             ("hover", AnyView(HoverDetailContent(target: .quota(.codex)).padding(14)), 330),
+            ("claude", AnyView(AgentQuotaRows(agent: .claude, compact: true).padding(14)), 372),
+            ("claude-hover", AnyView(HoverDetailContent(target: .quota(.claude)).padding(14)), 330),
         ]
         for (name, view, width) in views {
             let hosting = NSHostingView(rootView: view.frame(width: width).background(Color(nsColor: .windowBackgroundColor)).environment(model))
@@ -374,6 +378,75 @@ enum CreditsSelfCheck {
             window.orderOut(nil)
         }
         print("credits: done")
+        NSApp.terminate(nil)
+    }
+}
+
+/// `TokenBar --debug-focus`: a number field in a PopoverPanel; checks that a
+/// click outside it, Return, Esc and losing key status each end editing and
+/// commit the typed value.
+@MainActor
+enum FocusSelfCheck {
+    final class Box: ObservableObject { @Published var value: Double = 20 }
+    struct Fields: View {
+        @ObservedObject var box: Box
+        var body: some View {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("月费标签")
+                TextField("月费", value: $box.value, format: .number).frame(width: 80)
+                Toggle("开关", isOn: .constant(true))
+            }
+            .padding(30)
+            .frame(width: 300, height: 220)
+        }
+    }
+
+    static func run() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let box = Box()
+        let panel = PopoverPanel(contentRect: NSRect(x: 200, y: 200, width: 300, height: 220), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = NSHostingView(rootView: Fields(box: box))
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        func field(_ view: NSView) -> NSTextField? {
+            if let f = view as? NSTextField, f.isEditable { return f }
+            for sub in view.subviews { if let f = field(sub) { return f } }
+            return nil
+        }
+        guard let textField = field(panel.contentView!) else { print("focus: no field"); NSApp.terminate(nil); return }
+        func type(_ text: String) async {
+            panel.makeFirstResponder(textField)
+            try? await Task.sleep(for: .milliseconds(150))
+            (panel.firstResponder as? NSTextView)?.string = text
+            (panel.firstResponder as? NSTextView)?.didChangeText()
+        }
+        func click(at point: NSPoint) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    panel.sendEvent(e)
+                }
+            }
+        }
+        func key(_ code: UInt16, _ chars: String) {
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: panel.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
+                panel.sendEvent(e)
+            }
+        }
+        await type("75"); click(at: NSPoint(x: 250, y: 30)); try? await Task.sleep(for: .milliseconds(200))
+        print("focus: click outside editing=\(panel.editingField != nil) value=\(box.value)")
+        await type("130"); click(at: NSPoint(x: 40, y: 190)); try? await Task.sleep(for: .milliseconds(200))
+        print("focus: click on label editing=\(panel.editingField != nil) value=\(box.value)")
+        await type("140"); key(36, "\r"); try? await Task.sleep(for: .milliseconds(200))
+        print("focus: return editing=\(panel.editingField != nil) value=\(box.value)")
+        await type("150"); panel.resignKey(); try? await Task.sleep(for: .milliseconds(200))
+        print("focus: resign key editing=\(panel.editingField != nil) value=\(box.value)")
+        await type("160"); let r = panel.endTextEditing(); try? await Task.sleep(for: .milliseconds(200))
+        print("focus: esc path ended=\(r) editing=\(panel.editingField != nil) value=\(box.value)")
+        await type("170"); let inside = textField.convert(NSPoint(x: textField.bounds.midX, y: textField.bounds.midY), to: nil); click(at: inside); try? await Task.sleep(for: .milliseconds(200))
+        print("focus: click inside field keeps editing=\(panel.editingField != nil)")
         NSApp.terminate(nil)
     }
 }

@@ -151,6 +151,13 @@ final class AppModel {
         }
     }
 
+    /// Off by default: renew an expired Claude Code login by running the
+    /// terminal `claude` once (see ClaudeRenewal).
+    var claudeAutoRenew: Bool = UserDefaults.standard.bool(forKey: "claudeAutoRenew") {
+        didSet { UserDefaults.standard.set(claudeAutoRenew, forKey: "claudeAutoRenew") }
+    }
+    @ObservationIgnored private var lastClaudeRenewal: Date?
+
     /// Which Pro tier the Codex account is on; the API only says "pro".
     var codexProTier: CodexPlan.ProTier = CodexPlan.ProTier(rawValue: UserDefaults.standard.string(forKey: "codexProTier") ?? "") ?? .auto {
         didSet { UserDefaults.standard.set(codexProTier.rawValue, forKey: "codexProTier") }
@@ -196,6 +203,9 @@ final class AppModel {
     @ObservationIgnored private var codexHistory: CodexUsageHistory? = CodexHistoryStore.standard.load()
     @ObservationIgnored private var codexHistoryInFlight = false
     private(set) var quotas: [AgentID: QuotaState] = [:]
+    /// The latest failed read per agent; cleared by a successful one.
+    private(set) var quotaFailures: [AgentID: QuotaFailure] = [:]
+    @ObservationIgnored private var lastQuotaSuccess: [AgentID: Date] = [:]
     private(set) var isScanning = false
 
     private let scanner = UsageScanner()
@@ -569,6 +579,8 @@ final class AppModel {
                 info = try await AntigravityQuotaClient.fetch()
             }
             quotas[agent] = .loaded(info)
+            quotaFailures[agent] = nil
+            lastQuotaSuccess[agent] = Date()
             lastBackoff[agent] = nil
             backoffUntil[agent] = nil
         } catch {
@@ -581,13 +593,17 @@ final class AppModel {
                 // Rejected by the API (or expired): read again, but not on every tick.
                 claudeCredentialsRejected = !(claudeCredentials?.isExpired ?? true)
             }
+            // The card says the read failed, why, and when it is tried again.
+            let retry = backoffUntil[agent] ?? Date().addingTimeInterval(TimeInterval(quotaIntervalMinutes * 60))
+            let reason = QuotaFailure.reason(for: error, retryAt: retry)
+            quotaFailures[agent] = QuotaFailure(reason: reason, at: Date(), lastSuccess: lastQuotaSuccess[agent], nextRetry: retry)
             if agent == .codex, let limits = snapshot.codexLogRateLimits {
                 quotas[agent] = .loaded(limits.quotaInfo())
                 return
             }
-            // Keep showing the last good numbers when a refresh fails.
+            // Keep the last good numbers (shown dimmed) when a refresh fails.
             if case .loaded? = quotas[agent] { return }
-            quotas[agent] = .failed(error.localizedDescription)
+            quotas[agent] = .failed(reason)
         }
     }
 
@@ -614,15 +630,19 @@ final class AppModel {
             if loaded == nil { keychainAPIUsed = true }
             claudeCredentialsReadAt = Date()
             claudeCredentialsRejected = false
-            if let loaded { claudeCredentials = loaded }
+            // A read that finds no login (for example after a sign-out) drops
+            // the old token, so the card says "not signed in" rather than
+            // "expired".
+            claudeCredentials = loaded
         }
-        guard let credentials = claudeCredentials else {
-            throw QuotaError.notLoggedIn("没有找到 Claude Code 的登录信息，先在终端运行一次 claude 登录")
+        if ClaudeRenewal.shouldRun(enabled: claudeAutoRenew, credentials: claudeCredentials, lastRun: lastClaudeRenewal) {
+            lastClaudeRenewal = Date()
+            await Task.detached { ClaudeRenewal.run() }.value
+            claudeCredentials = await Task.detached { ClaudeCredentialStore.load() }.value
+            claudeCredentialsReadAt = Date()
         }
-        if credentials.isExpired {
-            throw QuotaError.expired("等待 Claude Code 刷新登录：打开一次 Claude Code 就会自动续期")
-        }
-        return credentials
+        if let problem = ClaudeLoginProblem.check(claudeCredentials) { throw problem }
+        return claudeCredentials!
     }
 
     private func applyLaunchAtLogin(oldValue: Bool) {

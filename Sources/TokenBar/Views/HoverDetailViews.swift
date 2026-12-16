@@ -242,6 +242,20 @@ struct QuotaDetail: View {
                 Text("约为 Plus 的 \(multiple) 倍用量（媒体报道，非官方）").font(.caption2).foregroundStyle(.tertiary)
             }
 
+            if let failure = model.quotaFailures[agent] {
+                DetailSection(title: "额度读取失败") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(failure.reason).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                        detailLine("上次成功读取", failure.lastSuccess.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "本次启动后还没有")
+                        if let next = failure.nextRetry {
+                            detailLine("下次自动重试", next.formatted(date: .omitted, time: .shortened))
+                        }
+                        if model.quotas[agent].map({ if case .loaded = $0 { return true } else { return false } }) ?? false {
+                            Text("下面是上次读到的数字，不是当前值").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+            }
             switch model.quotas[agent] ?? .idle {
             case .loaded(let info):
                 ForEach(info.windows) { window in
@@ -288,10 +302,10 @@ struct QuotaDetail: View {
                         }
                     }
                 }
-            case .failed(let message):
-                Text(message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            case .failed:
+                EmptyView()
             case .idle, .loading:
-                Text("正在获取额度…").font(.caption).foregroundStyle(.secondary)
+                Text("正在读取额度…").font(.caption).foregroundStyle(.secondary)
             }
 
             HStack(spacing: 8) {
