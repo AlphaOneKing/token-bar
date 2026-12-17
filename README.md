@@ -43,8 +43,9 @@ open build/TokenBar.app
 
 ### 第一次运行会遇到的提示
 
-- **钥匙串弹窗**：读取 Claude Code 额度时，macOS 会问“TokenBar 想要使用钥匙串中的 Claude Code-credentials”。输入登录密码，点 **始终允许**。每次重新构建后签名会变，可能会再问一次。
-- **额度显示“登录令牌已过期”**：在终端运行一次对应的 CLI（`claude` 或 `codex`），它会自动续期，Token bar 下次刷新就好了。Token bar 只读取令牌，从不自己续期 Claude 和 Codex 的令牌，避免把这两个 CLI 登出。
+- **Claude 登录从哪里读**：先读正在运行的 Claude 桌面版里 Claude Code 的登录（从它的进程环境变量读取，只读、只放在内存里）；桌面版没在运行时，再用终端版 `claude` 存在钥匙串里的登录（通过系统 `security` 工具读取，一般不会弹窗）。
+- **额度读取失败**：卡片会显示“额度读取失败”和原因，旧数字变淡并标出上次更新时间。Claude 的话打开桌面版 Claude Code，或在终端运行一次 `claude`；Codex 运行一次 `codex`。Token bar 只读取令牌，从不自己续期 Claude 和 Codex 的令牌，避免把这两个 CLI 登出。
+- **可选：过期时自动运行 Claude Code 续期**（设置里，默认关闭）：终端版登录过期时，在后台运行一次 `claude -p` 发一个很短的请求让它自己续期，最多每 6 小时一次，会用掉少量额度。
 
 ## 核对数据
 
@@ -75,7 +76,7 @@ swift build --target TokenBarCoreTests -Xswiftc -load-plugin-library -Xswiftc /L
 
 | Agent | 每日 token | 订阅额度 |
 | --- | --- | --- |
-| Claude Code | `~/.claude/projects/**/*.jsonl`、`~/.config/claude/projects` | `api.anthropic.com/api/oauth/usage`，令牌取自钥匙串 `Claude Code-credentials` |
+| Claude Code | `~/.claude/projects/**/*.jsonl`、`~/.config/claude/projects` | `api.anthropic.com/api/oauth/usage`，令牌取自桌面版 Claude Code 进程或钥匙串 `Claude Code-credentials` |
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl`、`~/.codex/archived_sessions` | `chatgpt.com/backend-api/wham/usage`，令牌取自 `~/.codex/auth.json`；失败时用日志里最近一次的额度快照 |
 | Antigravity | `~/.gemini/antigravity/conversations/*.db`、`~/.gemini/antigravity-cli/conversations/*.db` 的 `gen_metadata` 表（protobuf，字段布局参考 [CodexBar](https://github.com/steipete/CodexBar) 的 Antigravity 本地读取，MIT），先复制到临时目录再读，只含本机 | 本机 Antigravity 语言服务（`language_server`）的 `RetrieveUserQuotaSummary`，只连 127.0.0.1；访问令牌取自该进程自己的启动参数或环境变量。Antigravity 关着时显示上一次读到的额度 |
 
