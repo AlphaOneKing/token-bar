@@ -411,7 +411,8 @@ struct StatTiles: View {
             }
             if model.selectedAgents.contains(where: \.hasLocalTokenLogs) {
                 MonthlyCostRow(month: model.cost(.month),
-                               fees: model.selectedMonthlyFees.map { ($0.agent.shortName, $0.fee) })
+                               fees: model.selectedMonthlyFees.map { ($0.agent.shortName, $0.fee) },
+                               loading: !model.usageLoadState.hasNumbers)
             }
         }
     }
@@ -419,10 +420,18 @@ struct StatTiles: View {
     private func tile(_ title: String, _ counts: TokenCounts, _ cost: CostSummary) -> some View {
         VStack(spacing: 2) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(TokenFormat.short(model.displayTotal(counts)))
-                .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
-                .contentTransition(.numericText())
-            CostLine(cost: cost)
+            if model.usageLoadState.hasNumbers {
+                Text(TokenFormat.short(model.displayTotal(counts)))
+                    .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText())
+                CostLine(cost: cost)
+            } else {
+                // Not read yet: unknown, not zero.
+                Text("—")
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                Text("正在读取…").font(.caption2).foregroundStyle(.tertiary)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)

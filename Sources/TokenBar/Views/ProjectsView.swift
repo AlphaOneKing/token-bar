@@ -21,6 +21,8 @@ struct ProjectsRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+            } else if !model.usageLoadState.hasNumbers {
+                Text("正在读取…").font(.caption).foregroundStyle(.tertiary)
             } else {
                 Text("\(model.projectRange.label)没有记录").font(.caption).foregroundStyle(.secondary)
             }

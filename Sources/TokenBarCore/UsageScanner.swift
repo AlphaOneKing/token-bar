@@ -108,11 +108,13 @@ public actor UsageScanner {
         for agent in agents {
             var current = entries[agent] ?? [:]
             var seen = Set<String>()
+            var toParse: [FoundFile] = []
             for file in listFiles(for: agent) {
                 let path = file.url.path
                 seen.insert(path)
                 fileCount += 1
                 if let entry = current[path], entry.size == file.size, entry.mtime == file.mtime { continue }
+                if agent != .antigravity { toParse.append(file); continue }
                 if agent == .antigravity {
                     // SQLite: read from a copy, never from Antigravity's own file.
                     var entry = FileEntry(size: file.size, mtime: file.mtime)
@@ -123,9 +125,9 @@ public actor UsageScanner {
                     current[path] = entry
                     continue
                 }
-                guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else { continue }
-                current[path] = parse(agent: agent, data: data, file: file, calendar: calendar)
             }
+            // Log files are parsed in parallel (most of the first scan's time).
+            for (path, entry) in Self.parseAll(toParse, agent: agent, calendar: calendar) { current[path] = entry }
             let stale = current.keys.filter { !seen.contains($0) }
             for path in stale {
                 current.removeValue(forKey: path)
@@ -151,7 +153,29 @@ public actor UsageScanner {
         return UsageSnapshot(agents: usage, codexLogRateLimits: latestLimits, scannedAt: Date(), fileCount: fileCount)
     }
 
-    private func parse(agent: AgentID, data: Data, file: FoundFile, calendar: Calendar) -> FileEntry {
+    nonisolated static func parseAll(_ files: [FoundFile], agent: AgentID, calendar: Calendar) -> [(String, FileEntry)] {
+        guard !files.isEmpty else { return [] }
+        final class Results: @unchecked Sendable {
+            var items: [FileEntry?]
+            let lock = NSLock()
+            init(_ n: Int) { items = Array(repeating: nil, count: n) }
+        }
+        let results = Results(files.count)
+        // Biggest files first, so one large log doesn't finish last alone.
+        let order = files.indices.sorted { files[$0].size > files[$1].size }
+        DispatchQueue.concurrentPerform(iterations: order.count) { i in
+            let index = order[i]
+            let file = files[index]
+            guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else { return }
+            let entry = parse(agent: agent, data: data, file: file, calendar: calendar)
+            results.lock.lock()
+            results.items[index] = entry
+            results.lock.unlock()
+        }
+        return files.indices.compactMap { i in results.items[i].map { (files[i].url.path, $0) } }
+    }
+
+    nonisolated static func parse(agent: AgentID, data: Data, file: FoundFile, calendar: Calendar) -> FileEntry {
         var entry = FileEntry(size: file.size, mtime: file.mtime)
         let fileDate = Date(timeIntervalSince1970: file.mtime)
         switch agent {

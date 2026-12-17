@@ -86,7 +86,7 @@ struct HeatmapCard: View {
             .frame(maxWidth: .infinity, alignment: .center)
 
             let selected = model.heatmapSelectionText(heat)
-            Text(selected ?? hoverText ?? model.emptyUsageText ?? heat.summary)
+            Text(selected ?? hoverText ?? model.emptyUsageText ?? (model.usageLoadState.hasNumbers ? heat.summary : "正在读取日志…"))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(selected == nil ? Color.secondary : Color.primary)
                 .lineLimit(1)

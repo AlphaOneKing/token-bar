@@ -204,6 +204,11 @@ final class AppModel {
     private(set) var snapshot: UsageSnapshot = .empty
     /// The scan before Codex's account history is applied.
     @ObservationIgnored private var localSnapshot: UsageSnapshot = .empty
+    /// Whether the numbers shown come from the saved snapshot (until the
+    /// first scan of this launch finishes).
+    private(set) var usageFromCache = false
+    @ObservationIgnored private var snapshotSavedAt: Date?
+    var usageLoadState: UsageLoadState { UsageLoadState.of(scannedAt: snapshot.scannedAt, fromCache: usageFromCache) }
     @ObservationIgnored private var codexHistory: CodexUsageHistory? = CodexHistoryStore.standard.load()
     @ObservationIgnored private var codexHistoryInFlight = false
     private(set) var quotas: [AgentID: QuotaState] = [:]
@@ -235,6 +240,11 @@ final class AppModel {
     }
 
     init() {
+        if let saved = UsageSnapshotStore.standard.load() {
+            localSnapshot = saved
+            snapshot = saved.applying(codexHistory)
+            usageFromCache = true
+        }
         hover.model = self
         appearance.apply()
         fixSelection()
@@ -484,7 +494,7 @@ final class AppModel {
     }
 
     var statusText: String {
-        if isScanning { return "正在读取日志…" }
+        if isScanning { return usageFromCache ? "正在更新日志…" : "正在读取日志…" }
         guard snapshot.scannedAt != .distantPast else { return "" }
         return "更新于 " + snapshot.scannedAt.formatted(date: .omitted, time: .shortened)
     }
@@ -544,7 +554,12 @@ final class AppModel {
         let result = await scanner.scan(agents: agents)
         localSnapshot = result
         snapshot = result.applying(codexHistory)
+        usageFromCache = false
         isScanning = false
+        if snapshotSavedAt.map({ Date().timeIntervalSince($0) > 600 }) ?? true {
+            snapshotSavedAt = Date()
+            Task.detached(priority: .utility) { UsageSnapshotStore.standard.save(result) }
+        }
         // Codex: if the live endpoint failed, show the newer log snapshot.
         if case .failed? = quotas[.codex], let limits = result.codexLogRateLimits {
             quotas[.codex] = .loaded(limits.quotaInfo())

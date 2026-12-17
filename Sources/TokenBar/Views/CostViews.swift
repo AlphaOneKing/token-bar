@@ -35,6 +35,7 @@ struct MonthlyCostRow: View {
     let month: CostSummary
     /// Agent name and monthly fee, for the subscriptions compared against.
     let fees: [(String, Double)]
+    var loading = false
 
     var totalFee: Double { fees.reduce(0) { $0 + $1.1 } }
 
@@ -61,9 +62,9 @@ struct MonthlyCostRow: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             (Text("本月按 API 价折算 ")
-                + Text(TokenFormat.usd(month.usd, estimated: month.isEstimated)).fontWeight(.semibold))
+                + Text(loading ? "—" : TokenFormat.usd(month.usd, estimated: month.isEstimated)).fontWeight(.semibold))
                 .font(.caption.monospacedDigit())
-            if let multiple {
+            if !loading, let multiple {
                 Text("·").foregroundStyle(.tertiary)
                 (Text("相当于订阅费 ") + Text("\(multiple) 倍").fontWeight(.semibold).foregroundColor(.accentColor))
                     .font(.caption.monospacedDigit())

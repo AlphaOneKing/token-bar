@@ -166,3 +166,6 @@ public enum CodexLogParser {
         return out
     }
 }
+
+extension CodexRateLimitSnapshot.Window: Codable {}
+extension CodexRateLimitSnapshot: Codable {}

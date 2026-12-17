@@ -295,7 +295,7 @@ struct QuotaDetail: View {
                                         Text("\(t.title) ×\(t.count)").font(.system(size: 11, weight: .medium))
                                         Spacer()
                                         let urgency = t.isUsedUp ? ResetUrgency.none : ResetUrgency.of(t.expiresAt, now: context.date)
-                                        Text(t.isUsedUp ? "已用完" : (ResetTickets.countdown(t.expiresAt, now: context.date).map { "\($0)后到期" } ?? "无到期时间"))
+                                        Text(t.isUsedUp ? t.caption : (ResetTickets.countdown(t.expiresAt, now: context.date).map { "\($0)后到期" } ?? "无到期时间"))
                                             .font(.system(size: 10.5).monospacedDigit())
                                             .foregroundStyle(urgency >= .soon ? urgency.color(tint: agent.tint) : .secondary)
                                     }

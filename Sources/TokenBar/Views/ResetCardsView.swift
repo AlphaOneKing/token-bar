@@ -130,7 +130,8 @@ struct ResetTicketView: View {
                             .fixedSize()
                     }
                 }
-                Text(ticket.isUsedUp ? "已用完" : ticket.caption)
+                // ×0 on the right already says it is used up.
+                Text(ticket.caption)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

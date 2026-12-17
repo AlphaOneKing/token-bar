@@ -273,3 +273,56 @@ public struct UsageSnapshot: Sendable {
         return ids.reduce(AgentUsage()) { $0.merged(with: usage(for: $1)) }
     }
 }
+
+
+// MARK: Saved snapshot (shown at launch while the first scan runs)
+
+extension DayKey: Codable {
+    public init(from decoder: Decoder) throws { packed = try decoder.singleValueContainer().decode(Int32.self) }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(packed)
+    }
+}
+extension ProjectSlice: Codable {}
+extension DayUsage: Codable {}
+extension AgentUsage: Codable {}
+extension UsageSnapshot: Codable {}
+
+/// Whether the usage numbers can be shown yet: before the first scan (and
+/// with no saved one) they are unknown, not zero.
+public enum UsageLoadState: Equatable, Sendable {
+    case loading
+    case cached
+    case ready
+
+    public static func of(scannedAt: Date, fromCache: Bool) -> UsageLoadState {
+        if scannedAt == .distantPast { return .loading }
+        return fromCache ? .cached : .ready
+    }
+
+    public var hasNumbers: Bool { self != .loading }
+}
+
+/// The last scan, saved in Application Support so the next launch shows
+/// numbers at once. Local only; it holds what the logs already hold.
+public struct UsageSnapshotStore: Sendable {
+    public var url: URL
+
+    public static var standard: UsageSnapshotStore {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? HomeDirectory.url.appendingPathComponent("Library/Application Support")
+        return UsageSnapshotStore(url: base.appendingPathComponent("TokenBar/usage-snapshot.json"))
+    }
+
+    public func load() -> UsageSnapshot? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(UsageSnapshot.self, from: data)
+    }
+
+    public func save(_ snapshot: UsageSnapshot) {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+}

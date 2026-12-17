@@ -457,3 +457,40 @@ enum FocusSelfCheck {
         NSApp.terminate(nil)
     }
 }
+
+/// `TokenBar --debug-loading <dir>`: renders the popover right after launch
+/// and again once the first scan is done, and reports the load state.
+@MainActor
+enum LoadingSelfCheck {
+    static func run() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let args = CommandLine.arguments
+        let dir = args.firstIndex(of: "--debug-loading").flatMap { args.indices.contains($0 + 1) ? URL(fileURLWithPath: args[$0 + 1]) : nil }
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let started = Date()
+        let model = AppModel()
+        func snap(_ name: String) async {
+            let hosting = NSHostingView(rootView: PopoverView().frame(width: 372).background(Color(nsColor: .windowBackgroundColor)).environment(model))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 372, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            window.setContentSize(hosting.fittingSize)
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(300))
+            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("loading-\(name).png"))
+            }
+            window.orderOut(nil)
+        }
+        print("loading: at launch state=\(model.usageLoadState) scanning=\(model.isScanning)")
+        await snap("start")
+        while model.usageLoadState != .ready, Date().timeIntervalSince(started) < 120 { try? await Task.sleep(for: .milliseconds(200)) }
+        print("loading: ready after \(String(format: "%.1f", Date().timeIntervalSince(started))) s, claude has tokens=\(model.snapshot.usage(for: .claude).allTime.total > 0)")
+        await snap("done")
+        try? await Task.sleep(for: .seconds(3))
+        print("loading: snapshot saved=\(UsageSnapshotStore.standard.load() != nil)")
+        NSApp.terminate(nil)
+    }
+}

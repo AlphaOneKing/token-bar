@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--debug-appearance") {
             Task { @MainActor in await AppearanceSelfCheck.run() }
         }
+        if CommandLine.arguments.contains("--debug-loading") {
+            Task { @MainActor in await LoadingSelfCheck.run() }
+        }
         if CommandLine.arguments.contains("--debug-focus") {
             Task { @MainActor in await FocusSelfCheck.run() }
         }
